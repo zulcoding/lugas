@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface AuditTarget {
   label: string;
@@ -154,11 +155,14 @@ function auditSnapshot(
   // A server can hide refs (uploadpack.hideRefs) without failing ls-remote.
   // For local targets, cross-check the advertisement against direct ref
   // enumeration; for remotes the audit scope is refs visible to transport.
-  if (!/^(?:https?|git|ssh|file):\/\//.test(target.location)) {
+  const localPath = target.location.startsWith("file://")
+    ? fileURLToPath(target.location)
+    : /^(?:https?|git|ssh):\/\//.test(target.location) ? null : target.location;
+  if (localPath !== null) {
     const direct = new Map<string, string>();
-    for (const line of lines(runGit(target.location, env, "direct ref enumeration",
+    for (const line of lines(runGit(localPath, env, "direct ref enumeration",
       ["for-each-ref", "--format=%(refname)%09%(objectname)",
-        REMOTE_MAIN, `${REMOTE_RELEASE}*`]))) {
+        REMOTE_MAIN, REMOTE_RELEASE]))) {
       const [name, oid, ...extra] = line.split("\t");
       if (!name || !oid || extra.length > 0) throw new Error("invalid direct ref enumeration");
       direct.set(name, oid);

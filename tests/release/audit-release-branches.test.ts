@@ -247,7 +247,7 @@ test("T10: missing main is an error even when a release exists", () => {
 });
 
 for (const [command, stage] of [
-  ["for-each-ref", "ref enumeration"],
+  ["for-each-ref", "direct ref enumeration"],
   ["rev-list", "rev-list"],
 ] as const) {
   test(`T11: Git ${stage} failure fails closed`, () => {
@@ -376,5 +376,15 @@ test("T17: a hidden release ref on a local target cannot yield PASS", () => {
   const result = audit(location);
   expect(result.exitCode).not.toBe(0);
   expect(result.output).not.toContain("releaseBranches=0");
+  expect(result.output).not.toContain("SUMMARY PASS");
+});
+
+test("T18: file:// hidden release ref cannot yield PASS", () => {
+  const location = fixture();
+  release(location);
+  commit(location, "unmerged release fix");
+  git(location, "config", "uploadpack.hideRefs", "refs/heads/release");
+  const result = auditRepositories([{ label: "fixture", location: `file://${location}` }]);
+  expect(result.exitCode).not.toBe(0);
   expect(result.output).not.toContain("SUMMARY PASS");
 });
