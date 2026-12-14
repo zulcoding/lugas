@@ -1,0 +1,307 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  checkEvidence,
+  type TreeProbe,
+} from "../../scripts/release/check-evidence-consistency";
+
+const CANDIDATE = "0.1.0-beta.8";
+const SOURCE = "1".repeat(40);
+const ATTESTATION = "2".repeat(40); // differs from source on purpose
+const TREE = "3".repeat(40);
+const PACKET = "docs/releases/beta";
+const enc = new TextEncoder();
+
+/** Minimal ustar+gzip tarball with only package/package.json. */
+function makeTarball(version: string): Uint8Array {
+  const body = enc.encode(JSON.stringify({ name: "lugas", version }));
+  const header = new Uint8Array(512);
+  const write = (offset: number, value: string) => header.set(enc.encode(value), offset);
+  write(0, "package/package.json");
+  write(100, "0000644\0");
+  write(124, `${body.length.toString(8).padStart(11, "0")}\0`);
+  write(136, "00000000000\0");
+  write(156, "0");
+  write(257, "ustar\0");
+  header.fill(0x20, 148, 156);
+  const checksum = header.reduce((a, b) => a + b, 0);
+  write(148, `${checksum.toString(8).padStart(6, "0")}\0 `);
+  const padded = new Uint8Array(Math.ceil(body.length / 512) * 512);
+  padded.set(body);
+  const tar = new Uint8Array(512 + padded.length + 1024);
+  tar.set(header); tar.set(padded, 512);
+  return Bun.gzipSync(tar);
+}
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** Synthetic recorded-evidence repo mirroring the real packet formats. */
+function makeFiles(): Map<string, Uint8Array> {
+  const tarball = makeTarball(CANDIDATE);
+  const digest = sha256(tarball);
+  const files = new Map<string, Uint8Array>();
+  const put = (path: string, content: string | Uint8Array) =>
+    files.set(path, typeof content === "string" ? enc.encode(content) : content);
+
+  put("scripts/release/candidate-version.ts", `export const CANDIDATE_VERSION = "${CANDIDATE}";\n`);
+  for (const name of ["package-beta", "build-beta-packet"]) {
+    put(
+      `scripts/release/${name}.ts`,
+      `import { CANDIDATE_VERSION } from "./candidate-version";\nconst BETA_VERSION = CANDIDATE_VERSION;\n`,
+    );
+  }
+  put("package.json", JSON.stringify({ name: "lugas", private: true, version: "0.0.0" }));
+  put(
+    "CHANGELOG.md",
+    `# Changelog\n\n## [Unreleased]\n\n- CA-22 fix, not in any candidate yet.\n\n## [${CANDIDATE}] — published 2026-12-13\n\n- Documentation fix shipped in this candidate.\nTarball sha256 \`${digest}\`.\nPublished \`${CANDIDATE}\` to npm under the \`beta\` dist-tag. \`latest\` stays at \`0.1.0-beta.4\`.\n`,
+  );
+  put("README.md", "Verified matrix: Bun 1.4.x on Linux x86-64, Linux arm64, and Windows x64.\n");
+  put(
+    "docs/compatibility.md",
+    "| Server core | Linux x86-64 | Linux arm64 | Windows x64 |\nmacOS is not part of the matrix.\n",
+  );
+  put(
+    ".github/workflows/compatibility.yml",
+    "jobs:\n  compat:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]\n",
+  );
+  put(
+    `${PACKET}/RELEASE_PACKET.md`,
+    `**Package Source Commit:** \`${SOURCE}\`\\\n**Attestation Commit:** \`${ATTESTATION}\` (\`2222222\`)\nPublication remains strictly gated on owner approval.\n- **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed.\n`,
+  );
+  put(
+    `${PACKET}/CHECKLIST.md`,
+    `# LugasJS v${CANDIDATE} Pre-Publication Checklist\n| Package Source Commit | \`${SOURCE}\` |\n| Attestation Commit | \`${ATTESTATION}\` |\n`,
+  );
+  put(
+    `${PACKET}/README.md`,
+    `# Attested beta artifact set — owner publication pending\n| Package source | \`${SOURCE}\` |\n| Attestation commit | \`${ATTESTATION}\` |\n| Tarball SHA-256 | \`${digest}\` |\n**Status: DO NOT PUBLISH** without owner approval.\n`,
+  );
+  put(`${PACKET}/provenance.json`, JSON.stringify({
+    packageVersion: CANDIDATE, sourceCommit: SOURCE, gitTreeHash: TREE, publishedToRegistry: false,
+  }));
+  put(`${PACKET}/release-evidence.json`, JSON.stringify({
+    packageSourceCommit: SOURCE, attestationCommit: ATTESTATION, tarballSha256: digest,
+  }));
+  put(`${PACKET}/package-rehearsal.json`, JSON.stringify({
+    packageSourceCommit: SOURCE, tarballSha256: digest,
+  }));
+  put(`${PACKET}/inventory.json`, JSON.stringify({ version: CANDIDATE }));
+  put(`${PACKET}/sbom.json`, JSON.stringify({ packageVersion: CANDIDATE }));
+  put(`${PACKET}/lugas-${CANDIDATE}.tgz`, tarball);
+  put("docs/reports/issues/CA-22.md", "# CA-22\n");
+  put("docs/reports/issues/CA-26-verify-gate.md", "# CA-26\n");
+  put("docs/reports/issues/451-release-branch-audit.md", "# S1\n");
+  put(
+    "docs/reports/issues/451-ca22-installed-artifact.md",
+    "# S2\nRegistry beta.9 verification remains owner-gated.\n",
+  );
+  refreshSums(files);
+  return files;
+}
+
+function refreshSums(files: Map<string, Uint8Array>): void {
+  const names = [...files.keys()]
+    .filter((p) => p.startsWith(`${PACKET}/`) && p !== `${PACKET}/SHA256SUMS`)
+    .map((p) => p.slice(PACKET.length + 1))
+    .sort();
+  files.set(
+    `${PACKET}/SHA256SUMS`,
+    enc.encode(names.map((n) => `${sha256(files.get(`${PACKET}/${n}`)!)}  ${n}`).join("\n") + "\n"),
+  );
+}
+
+const match: TreeProbe = { status: "match" };
+const run = (files: Map<string, Uint8Array>, probe: TreeProbe = match) =>
+  checkEvidence(files, () => probe);
+const mutate = (path: string, from: string, to: string) => {
+  const files = makeFiles();
+  const raw = new TextDecoder().decode(files.get(path)!);
+  if (!raw.includes(from)) throw new Error(`fixture drift: ${from} not in ${path}`);
+  files.set(path, enc.encode(raw.replace(from, to)));
+  if (path.startsWith(`${PACKET}/`) && path !== `${PACKET}/SHA256SUMS`) refreshSums(files);
+  return files;
+};
+
+describe("check-evidence-consistency", () => {
+  test("baseline recorded evidence passes; attestation may differ from source", () => {
+    const r = run(makeFiles());
+    expect(r.exitCode).toBe(0);
+    expect(r.output).toContain("SUMMARY PASS");
+    expect(r.output).toContain("packet snapshot PRE coexists with CHANGELOG POST");
+  });
+
+  test("absent source object is INCONCLUSIVE, never PASS, and non-blocking", () => {
+    const r = run(makeFiles(), { status: "absent" });
+    expect(r.exitCode).toBe(0);
+    expect(r.output).toContain("INCONCLUSIVE tree");
+    expect(r.output).toContain("inconclusive=1");
+    expect(r.output).not.toContain("PASS tree");
+  });
+
+  test("tree mismatch is a finding; probe error wins with exit 2", () => {
+    expect(run(makeFiles(), { status: "mismatch", actualTree: "4".repeat(40) }).exitCode).toBe(1);
+    expect(run(makeFiles(), { status: "error", reason: "boom" }).exitCode).toBe(2);
+  });
+
+  test("duplicate candidate declaration and hardcoded version literal fail", () => {
+    const dup = mutate(
+      "scripts/release/candidate-version.ts",
+      `export const CANDIDATE_VERSION = "${CANDIDATE}";`,
+      `export const CANDIDATE_VERSION = "${CANDIDATE}";\nexport const CANDIDATE_VERSION = "0.1.0-beta.9";`,
+    );
+    expect(run(dup).exitCode).toBe(1);
+    const hardcoded = mutate(
+      "scripts/release/package-beta.ts",
+      "const BETA_VERSION = CANDIDATE_VERSION;",
+      'const BETA_VERSION = "0.1.0-beta.9";',
+    );
+    const r = run(hardcoded);
+    expect(r.exitCode).toBe(1);
+    expect(r.output).toContain("FINDING candidate-version");
+  });
+
+  test("manifest drift and non-workspace root version fail", () => {
+    expect(run(mutate(`${PACKET}/sbom.json`, CANDIDATE, "0.1.0-beta.7")).exitCode).toBe(1);
+    expect(run(mutate(`${PACKET}/inventory.json`, CANDIDATE, "0.1.0-beta.9")).exitCode).toBe(1);
+    expect(run(mutate("package.json", '"0.0.0"', '"0.1.0-beta.7"')).exitCode).toBe(1);
+  });
+
+  test("support claim beyond matrix and unknown runner fail; macOS exclusion passes", () => {
+    const claim = mutate("README.md", "Windows x64", "Windows x64, and macOS");
+    const r = run(claim);
+    expect(r.exitCode).toBe(1);
+    expect(r.output).toContain("FINDING support-claim");
+    const dropped = mutate(`${PACKET}/RELEASE_PACKET.md`, "Linux arm64, ", "");
+    expect(run(dropped).exitCode).toBe(1);
+    const unknown = mutate(".github/workflows/compatibility.yml", "windows-latest", "freebsd-latest");
+    expect(run(unknown).output).toContain("unknown runner");
+  });
+
+  test("source and attestation copy drift fail independently", () => {
+    expect(run(mutate(`${PACKET}/package-rehearsal.json`, SOURCE, "9".repeat(40))).exitCode).toBe(1);
+    expect(run(mutate(`${PACKET}/CHECKLIST.md`, ATTESTATION, "9".repeat(40))).exitCode).toBe(1);
+    expect(run(mutate(`${PACKET}/provenance.json`, TREE, "xyz")).exitCode).toBe(1);
+  });
+
+  test("one flipped tarball byte and stale SHA256SUMS fail", () => {
+    const files = makeFiles();
+    const tarball = new Uint8Array(files.get(`${PACKET}/lugas-${CANDIDATE}.tgz`)!);
+    tarball[0] = tarball[0]! ^ 1;
+    files.set(`${PACKET}/lugas-${CANDIDATE}.tgz`, tarball);
+    expect(run(files).exitCode).toBe(1);
+    const uncovered = makeFiles();
+    uncovered.set(`${PACKET}/extra.txt`, enc.encode("not covered"));
+    expect(run(uncovered).output).toContain("SHA256SUMS coverage");
+    const traversal = mutate(`${PACKET}/SHA256SUMS`, "inventory.json", "../inventory.json");
+    expect(run(traversal).output).toContain("unsafe path");
+  });
+
+  test("published CHANGELOG without digest/dist-tag/latest record fails", () => {
+    const digest = sha256(makeTarball(CANDIDATE));
+    expect(run(mutate("CHANGELOG.md", digest, "0".repeat(64))).exitCode).toBe(1);
+    expect(run(mutate("CHANGELOG.md", "`beta` dist-tag", "`next` dist-tag")).exitCode).toBe(1);
+    expect(run(mutate("CHANGELOG.md", "`latest` stays at `0.1.0-beta.4`", "done")).exitCode).toBe(1);
+    const promoted = mutate("CHANGELOG.md", "`0.1.0-beta.4`", `\`${CANDIDATE}\``);
+    expect(run(promoted).output).toContain("without an explicit promotion");
+  });
+
+  test("missing phase labels and missing evidence doc fail", () => {
+    expect(run(mutate(`${PACKET}/CHECKLIST.md`, "Pre-Publication", "Release")).exitCode).toBe(1);
+    expect(run(mutate(`${PACKET}/README.md`, "DO NOT PUBLISH", "PUBLISHED")).exitCode).toBe(1);
+    const files = makeFiles();
+    files.delete("docs/reports/issues/CA-26-verify-gate.md");
+    const r = run(files);
+    expect(r.exitCode).toBe(1);
+    expect(r.output).toContain("missing-file");
+  });
+
+  test("S2 beta.9 claim without owner-gated boundary fails", () => {
+    const files = mutate(
+      "docs/reports/issues/451-ca22-installed-artifact.md",
+      "remains owner-gated",
+      "passed",
+    );
+    expect(run(files).exitCode).toBe(1);
+  });
+
+  test("empty Unreleased and unpublished candidate without CHANGELOG digest pass", () => {
+    const files = makeFiles();
+    const digest = sha256(makeTarball(CANDIDATE));
+    files.set(
+      "CHANGELOG.md",
+      enc.encode(
+        `# Changelog\n\n## [Unreleased]\n\n## [${CANDIDATE}] — attested 2026-12-02, superseded unpublished\n\n- Attested change.\nNo digest cited pre-publication.\n`,
+      ),
+    );
+    expect(digest.length).toBe(64);
+    expect(run(files).exitCode).toBe(0);
+  });
+
+  test("invalid UTF-8 evidence, unknown status, POST/PRE contradiction fail", () => {
+    const bad = makeFiles();
+    bad.set(`${PACKET}/SHA256SUMS`, new Uint8Array([0xff]));
+    expect(run(bad).exitCode).toBe(1);
+    expect(run(mutate("CHANGELOG.md", "published 2026-12-13", "publshed 2026-12-13")).exitCode).toBe(1);
+    expect(run(mutate(`${PACKET}/provenance.json`, "false", "true")).exitCode).toBe(1);
+  });
+
+  test("renamed older tarball and empty candidate section fail", () => {
+    const files = makeFiles();
+    const old = makeTarball("0.1.0-beta.7");
+    files.set(`${PACKET}/lugas-${CANDIDATE}.tgz`, old);
+    refreshSums(files);
+    // Digests now disagree too; internal identity must be named.
+    expect(run(files).output).toContain("tarball internal identity");
+    const empty = mutate("CHANGELOG.md", "- Documentation fix shipped in this candidate.\n", "");
+    expect(run(empty).output).toContain("records no changes");
+    const dup = mutate("CHANGELOG.md", "- Documentation fix", "- CA-22 fix");
+    expect(run(dup).output).toContain("both [Unreleased]");
+  });
+
+  test("S2 registry claim with unrelated remains fails; missing boundary fails", () => {
+    const claim = mutate(
+      "docs/reports/issues/451-ca22-installed-artifact.md",
+      "Registry beta.9 verification remains owner-gated.",
+      "Registry beta.9 verification passed.\nStable remains on HOLD.",
+    );
+    expect(run(claim).exitCode).toBe(1);
+    const gone = mutate(
+      "docs/reports/issues/451-ca22-installed-artifact.md",
+      "Registry beta.9 verification remains owner-gated.",
+      "Local artifact only.",
+    );
+    expect(run(gone).exitCode).toBe(1);
+  });
+
+  test("unknown claimed platform fails", () => {
+    expect(run(mutate("README.md", "Windows x64", "Windows x64, FreeBSD x64")).exitCode).toBe(1);
+  });
+
+  test("attested header with published record and S2 PASS claim fail", () => {
+    expect(run(mutate("CHANGELOG.md", "published 2026-12-13", "attested 2026-12-13")).output)
+      .toContain("contradicts a published record");
+    const claim = mutate(
+      "docs/reports/issues/451-ca22-installed-artifact.md",
+      "Registry beta.9 verification remains owner-gated.",
+      "Registry beta.9 verification: PASS. Publication remains owner-gated.",
+    );
+    expect(run(claim).exitCode).toBe(1);
+    const cross = mutate(
+      "docs/reports/issues/451-ca22-installed-artifact.md",
+      "Registry beta.9 verification remains owner-gated.",
+      "Registry beta.9 verification remains owner-gated.\n\nRegistry beta.9 verification completed successfully.",
+    );
+    expect(run(cross).exitCode).toBe(1);
+  });
+
+  test("duplicate internal manifest and beta.80 dist-tag record fail", () => {
+    const files = makeFiles();
+    const dup = Bun.gzipSync(
+      Uint8Array.from([...Bun.gunzipSync(makeTarball(CANDIDATE)), ...Bun.gunzipSync(makeTarball("0.1.0-beta.7"))]),
+    );
+    files.set(`${PACKET}/lugas-${CANDIDATE}.tgz`, dup);
+    refreshSums(files);
+    expect(run(files).output).toContain("not a readable gzip tar");
+    const beta80 = mutate("CHANGELOG.md", "Published `0.1.0-beta.8`", "Published `0.1.0-beta.80`");
+    expect(run(beta80).output).toContain("does not record beta");
+  });
+});

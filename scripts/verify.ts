@@ -19,6 +19,11 @@ const checks: readonly (readonly [string, readonly string[]])[] = [
   ["typecheck", ["bun", "x", "tsc", "--noEmit"]],
   ["test", mainTestCommand()],
   ["consumers", ["bun", "run", "verify:consumers"]],
+  // #451 S3: recorded release evidence must agree with itself (candidate
+  // version, manifests, support claims, source identity, digests, phase).
+  // Local files only, no registry lookup; an INCONCLUSIVE tree line in a
+  // shallow clone stays visible and is never reported as PASS.
+  ["evidence", ["bun", "run", `${import.meta.dir}/release/check-evidence-consistency.ts`]],
 ];
 
 function help(): void {
@@ -29,6 +34,7 @@ Runs named checks:
   typecheck  bun x tsc --noEmit
   test       bun test (excluding consumer subprocess suites, CA-26)
   consumers  bun run verify:consumers (consumer suites, --timeout ${CONSUMER_TIMEOUT_MS})
+  evidence   bun run scripts/release/check-evidence-consistency.ts (#451 S3)
   docs       bun run scripts/verify-okf.ts (skipped until M0-005)
   diff       git diff --check`);
 }
