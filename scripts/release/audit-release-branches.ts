@@ -64,6 +64,7 @@ function runGit(
   try {
     result = Bun.spawnSync(["git", "-C", directory, ...args], {
       env,
+      timeout: 120_000,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -150,6 +151,25 @@ function auditSnapshot(
 
   const main = advertised.get(AUDIT_MAIN);
   if (!main) throw new Error("main ref is missing");
+  // A server can hide refs (uploadpack.hideRefs) without failing ls-remote.
+  // For local targets, cross-check the advertisement against direct ref
+  // enumeration; for remotes the audit scope is refs visible to transport.
+  if (!/^(?:https?|git|ssh|file):\/\//.test(target.location)) {
+    const direct = new Map<string, string>();
+    for (const line of lines(runGit(target.location, env, "direct ref enumeration",
+      ["for-each-ref", "--format=%(refname)%09%(objectname)",
+        REMOTE_MAIN, `${REMOTE_RELEASE}*`]))) {
+      const [name, oid, ...extra] = line.split("\t");
+      if (!name || !oid || extra.length > 0) throw new Error("invalid direct ref enumeration");
+      direct.set(name, oid);
+    }
+    const advertisedBySource = new Map(
+      [...advertised.values()].map((ref) => [ref.source, ref.oid]));
+    if (direct.size !== advertisedBySource.size ||
+        [...direct].some(([name, oid]) => advertisedBySource.get(name) !== oid)) {
+      throw new Error("advertised refs do not match direct enumeration (hidden refs?)");
+    }
+  }
   const expected = [...advertised.values()].sort((a, b) => compare(a.source, b.source));
   if (expected.some((ref) => ref.oid.length !== main.oid.length)) {
     throw new Error("inconsistent advertised object IDs");

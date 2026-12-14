@@ -367,3 +367,14 @@ test("invalid targets cannot yield a passing audit", () => {
   expect(auditRepositories([{ label: "bad label", location }]).exitCode).toBe(2);
   expect(auditRepositories([{ label: "fixture", location: "" }]).exitCode).toBe(2);
 });
+
+test("T17: a hidden release ref on a local target cannot yield PASS", () => {
+  const location = fixture();
+  release(location);
+  commit(location, "unmerged release fix");
+  git(location, "config", "uploadpack.hideRefs", "refs/heads/release");
+  const result = audit(location);
+  expect(result.exitCode).not.toBe(0);
+  expect(result.output).not.toContain("releaseBranches=0");
+  expect(result.output).not.toContain("SUMMARY PASS");
+});

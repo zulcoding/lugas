@@ -71,3 +71,4 @@ Diisi 2026-12-14 setelah run lokal (implementer GPT-6.2 Sol High, reviewer Astra
 | Independent review | Diisi setelah review: false-green path, isolasi, fixture offline, tidak ada treatment khusus CA-22, dan tidak ada keputusan owner terselubung. |
 
 Scope yang diusulkan: CLI, fixture tests, dan dokumen ini pada branch baru `chore/451-release-branch-audit` di fork `zulcoding/lugas`. Berhenti untuk independent review; tidak ada otorisasi implisit untuk push, merge, publish, atau release.
+Catatan scope (review Astra B01): server dapat menyembunyikan ref (`uploadpack.hideRefs`). Target lokal di-cross-check enumerasi ref langsung vs iklan ls-remote, mismatch = ERROR exit 2. Target remote: cakupan audit adalah ref yang terlihat identitas transport; client tidak dapat membuktikan ref tersembunyi server. Subprocess Git ber-timeout 120 detik -> ERROR.
