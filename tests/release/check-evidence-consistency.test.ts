@@ -4,6 +4,10 @@ import {
   checkEvidence,
   type TreeProbe,
 } from "../../scripts/release/check-evidence-consistency";
+import { validateCandidateChangelogStatus } from "../../scripts/release/build-beta-packet";
+
+const DRAFT_DECLARATION =
+  "**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`";
 
 const CANDIDATE = "0.1.0-beta.8";
 const SOURCE = "1".repeat(40);
@@ -120,19 +124,19 @@ function makeDraftFiles(): Map<string, Uint8Array> {
   const set = (path: string, content: string) => files.set(path, enc.encode(content));
   set(
     "CHANGELOG.md",
-    `# Changelog\n\n## [Unreleased]\n\n## [${CANDIDATE}] — draft, candidate preparation only\n\nNot published, not qualified, and not attested. Benchmark inconclusive due to drift; no performance claim.\n\n- Documentation fix in this candidate.\n`,
+    `# Changelog\n\n## [Unreleased]\n\n## [${CANDIDATE}] — draft, candidate preparation only\n\n${DRAFT_DECLARATION}\n\nBenchmark inconclusive due to drift; no performance claim.\n\n- Documentation fix in this candidate.\n`,
   );
   set(
     `${PACKET}/RELEASE_PACKET.md`,
-    `**Package Source Commit:** \`${SOURCE}\`\\\n**Attestation Commit:** \`${ATTESTATION}\` (\`2222222\`)\n**Candidate Status:** draft — not qualified, not published; performance qualification inconclusive on this host.\nPublication remains strictly gated on owner approval.\n- **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed.\n`,
+    `**Package Source Commit:** \`${SOURCE}\`\\\n**Attestation Commit:** \`${ATTESTATION}\` (\`2222222\`)\n${DRAFT_DECLARATION}\nPerformance qualification inconclusive on this host.\nPublication remains strictly gated on owner approval.\n- **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed.\n`,
   );
   set(
     `${PACKET}/CHECKLIST.md`,
-    `# LugasJS v${CANDIDATE} Pre-Publication Checklist\nDraft candidate — not qualified, not published.\n| Package Source Commit | \`${SOURCE}\` |\n| Attestation Commit | \`${ATTESTATION}\` |\n`,
+    `# LugasJS v${CANDIDATE} Pre-Publication Checklist\n${DRAFT_DECLARATION}\n| Package Source Commit | \`${SOURCE}\` |\n| Attestation Commit | \`${ATTESTATION}\` |\n`,
   );
   set(
     `${PACKET}/README.md`,
-    `# Draft beta artifact set — owner publication pending\nDraft candidate — not qualified, not published.\n| Package source | \`${SOURCE}\` |\n| Attestation commit | \`${ATTESTATION}\` |\n| Tarball SHA-256 | \`${digest}\` |\n**Status: DO NOT PUBLISH** without owner approval.\n`,
+    `# Draft beta artifact set — owner publication pending\n${DRAFT_DECLARATION}\n| Package source | \`${SOURCE}\` |\n| Attestation commit | \`${ATTESTATION}\` |\n| Tarball SHA-256 | \`${digest}\` |\n**Status: DO NOT PUBLISH** without owner approval.\n`,
   );
   set(
     `${PACKET}/release-evidence.json`,
@@ -142,6 +146,56 @@ function makeDraftFiles(): Map<string, Uint8Array> {
       blockingFailures: 0, alerts: 3,
     }),
   );
+  refreshSums(files);
+  return files;
+}
+
+/** Valid draft-v1 fixture (F6): verification identity labels everywhere
+ * and a complete inconclusive attempt. Negative tests start here and
+ * mutate exactly one field, so a failure names that field's diagnostic
+ * and cannot be an identity-mismatch false positive. */
+function makeDraftEvidenceFiles(): Map<string, Uint8Array> {
+  const files = makeDraftFiles();
+  const digest = sha256(makeTarball(CANDIDATE));
+  for (const path of [`${PACKET}/RELEASE_PACKET.md`, `${PACKET}/CHECKLIST.md`, `${PACKET}/README.md`]) {
+    const raw = new TextDecoder().decode(files.get(path)!);
+    files.set(
+      path,
+      enc.encode(
+        raw
+          .replaceAll("Attestation Commit", "Verification Commit")
+          .replaceAll("Attestation commit", "Verification commit"),
+      ),
+    );
+  }
+  files.set(
+    `${PACKET}/release-evidence.json`,
+    enc.encode(JSON.stringify({
+      format: "lugas-release-evidence-draft-v1", status: "draft",
+      packageName: "lugas", packageVersion: CANDIDATE,
+      packageSourceCommit: SOURCE, verificationCommit: ATTESTATION, tarballSha256: digest,
+      perfGate: {
+        status: "inconclusive",
+        reason: "host drift",
+        attemptRecord: "docs/reports/issues/451-S6-beta9-qualification.md",
+        attempt: { gateExitCode: 1, blockingFailures: 4, alerts: 3 },
+      },
+    })),
+  );
+  refreshSums(files);
+  return files;
+}
+
+/** Mutate exactly one JSON field of the draft evidence fixture. */
+function mutateEvidence(
+  mutateFn: (evidence: Record<string, any>) => void,
+): Map<string, Uint8Array> {
+  const files = makeDraftEvidenceFiles();
+  const evidence = JSON.parse(
+    new TextDecoder().decode(files.get(`${PACKET}/release-evidence.json`)!),
+  ) as Record<string, any>;
+  mutateFn(evidence);
+  files.set(`${PACKET}/release-evidence.json`, enc.encode(JSON.stringify(evidence)));
   refreshSums(files);
   return files;
 }
@@ -365,19 +419,43 @@ describe("check-evidence-consistency", () => {
     expect(run(bare).exitCode).toBe(1);
   });
 
-  test("draft claiming qualified, published, or dist-tag fails", () => {
-    const qualified = mutateFiles(makeDraftFiles(), `${PACKET}/RELEASE_PACKET.md`,
-      "not qualified, not published", "qualified, not published");
-    expect(run(qualified).output).toContain("claims qualified");
+  test("draft claiming qualified, published, attested, or dist-tag fails (F1)", () => {
+    // The Astra contradiction example, appended outside the declaration.
+    const contradiction = mutateFiles(makeDraftFiles(), `${PACKET}/RELEASE_PACKET.md`,
+      "Performance qualification inconclusive on this host.",
+      "Draft candidate — not qualified, published, attested.");
+    const contradictionResult = run(contradiction);
+    expect(contradictionResult.exitCode).toBe(1);
+    expect(contradictionResult.output).toContain("affirmative status claim");
+    const qualified = mutateFiles(makeDraftFiles(), `${PACKET}/CHECKLIST.md`,
+      DRAFT_DECLARATION, `${DRAFT_DECLARATION}\nThis candidate is qualified.`);
+    expect(run(qualified).output).toContain('affirmative status claim "qualified"');
     const published = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
-      "Not published, not qualified, and not attested.",
-      "Not published, not qualified, and not attested. Published 2026-12-14.");
-    expect(run(published).output).toContain("contradicts a published/dist-tag record");
-    const distTag = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
-      "no performance claim.", "no performance claim. beta -> " + CANDIDATE + " applied.");
-    expect(run(distTag).exitCode).toBe(1);
+      "no performance claim.", "no performance claim. Published 2026-12-14.");
+    expect(run(published).output).toContain('affirmative status claim "Published"');
+    const distTag = mutateFiles(makeDraftFiles(), `${PACKET}/README.md`,
+      "**Status: DO NOT PUBLISH** without owner approval.",
+      `**Status: DO NOT PUBLISH** without owner approval. beta -> ${CANDIDATE} applied.`);
+    expect(run(distTag).output).toContain("affirmative status claim");
     const prov = mutateFiles(makeDraftFiles(), `${PACKET}/provenance.json`, "false", "true");
     expect(run(prov).exitCode).toBe(1);
+  });
+
+  test("draft without the structured declaration in any canonical doc fails (F1)", () => {
+    for (const path of ["CHANGELOG.md", `${PACKET}/RELEASE_PACKET.md`, `${PACKET}/CHECKLIST.md`, `${PACKET}/README.md`]) {
+      const missing = mutateFiles(makeDraftFiles(), path, DRAFT_DECLARATION, "Draft candidate.");
+      const r = run(missing);
+      expect(r.exitCode).toBe(1);
+      expect(r.output).toContain("structured status declaration(s), expected exactly 1");
+    }
+    const duplicated = mutateFiles(makeDraftFiles(), `${PACKET}/README.md`,
+      DRAFT_DECLARATION, `${DRAFT_DECLARATION}\n${DRAFT_DECLARATION}`);
+    expect(run(duplicated).output).toContain("carries 2 structured status declaration(s)");
+    // Future owner instructions in fenced code are not present-tense claims.
+    const future = mutateFiles(makeDraftFiles(), `${PACKET}/CHECKLIST.md`,
+      "| Attestation Commit |",
+      "```bash\nnpm publish ./lugas.tgz --tag beta\nnpm dist-tag ls lugas # beta -> " + CANDIDATE + "\n```\n| Attestation Commit |");
+    expect(run(future).exitCode).toBe(0);
   });
 
   test("draft with zero-alert executed evidence must promote, not stay draft", () => {
@@ -386,34 +464,78 @@ describe("check-evidence-consistency", () => {
   });
 
   test("draft evidence variant passes only under draft with verification identity", () => {
-    const files = makeDraftFiles();
-    const digest = sha256(makeTarball(CANDIDATE));
-    const set = (path: string, content: string) => files.set(path, enc.encode(content));
-    for (const path of [`${PACKET}/RELEASE_PACKET.md`, `${PACKET}/CHECKLIST.md`, `${PACKET}/README.md`]) {
-      const raw = new TextDecoder().decode(files.get(path)!);
-      set(path, raw.replaceAll("Attestation Commit", "Verification Commit").replaceAll("Attestation commit", "Verification commit"));
-    }
-    set(`${PACKET}/release-evidence.json`, JSON.stringify({
-      format: "lugas-release-evidence-draft-v1", status: "draft",
-      packageSourceCommit: SOURCE, verificationCommit: ATTESTATION, tarballSha256: digest,
-      perfGate: { status: "inconclusive", reason: "host drift", attemptRecord: "docs/reports/issues/451-S6.md" },
-    }));
-    refreshSums(files);
+    const files = makeDraftEvidenceFiles();
     expect(run(files).exitCode).toBe(0);
     // Same variant under a published heading is invalid.
     const published = mutateFiles(files, "CHANGELOG.md",
       "draft, candidate preparation only", "published 2026-12-13");
     expect(run(published).output).toContain("only valid under the exact draft");
-    // Success counters in the variant are invented evidence.
-    const counters = makeDraftFiles();
-    counters.set(`${PACKET}/release-evidence.json`, enc.encode(JSON.stringify({
-      format: "lugas-release-evidence-draft-v1", status: "draft",
-      packageSourceCommit: SOURCE, verificationCommit: ATTESTATION, tarballSha256: digest,
-      perfGate: { status: "inconclusive", reason: "host drift", attemptRecord: "x" },
-      blockingFailures: 0, alerts: 0,
-    })));
-    refreshSums(counters);
-    expect(run(counters).exitCode).toBe(1);
+  });
+
+  test("draft evidence single-field mutations fail with the specific diagnostic (F2/F6)", () => {
+    // Baseline valid fixture first: every mutation below changes one
+    // field only, so the named diagnostic is the only possible cause.
+    expect(run(makeDraftEvidenceFiles()).exitCode).toBe(0);
+    const cases: [string, (e: Record<string, any>) => void, string][] = [
+      ["success counters", (e) => { e.blockingFailures = 0; e.alerts = 0; },
+        "must not carry attestationCommit or success counters"],
+      ["blank reason", (e) => { e.perfGate.reason = " "; },
+        "perfGate.reason must be non-empty after trim"],
+      ["attemptRecord not a path", (e) => { e.perfGate.attemptRecord = "x"; },
+        "perfGate.attemptRecord must be a docs/reports/*.md path"],
+      ["nested success attempt", (e) => {
+        e.perfGate.attempt = { gateExitCode: 0, blockingFailures: 0, alerts: 0 };
+      }, "nested attempt records zero-failure, zero-alert success"],
+      ["negative attempt alerts", (e) => { e.perfGate.attempt.alerts = -1; },
+        "perfGate.attempt counters must be non-negative safe integers"],
+      ["fractional attempt alerts", (e) => { e.perfGate.attempt.alerts = 0.5; },
+        "perfGate.attempt counters must be non-negative safe integers"],
+      ["missing attempt", (e) => { delete e.perfGate.attempt; },
+        "perfGate.attempt must record the inconclusive attempt"],
+      ["packageVersion drift", (e) => { e.packageVersion = "0.1.0-beta.7"; },
+        `draft evidence package identity lugas@0.1.0-beta.7 != canonical lugas@${CANDIDATE}`],
+      ["packageName drift", (e) => { e.packageName = "other"; },
+        `draft evidence package identity other@${CANDIDATE} != canonical lugas@${CANDIDATE}`],
+    ];
+    for (const [label, mutateFn, diagnostic] of cases) {
+      const r = run(mutateEvidence(mutateFn));
+      expect(r.exitCode, label).toBe(1);
+      expect(r.output, label).toContain(diagnostic);
+    }
+  });
+
+  test("executed v2 counters must be non-negative safe integers (F2)", () => {
+    for (const alerts of ["-1", "0.5"]) {
+      const draft = mutateFiles(makeDraftFiles(), `${PACKET}/release-evidence.json`,
+        '"alerts":3', `"alerts":${alerts}`);
+      const r = run(draft);
+      expect(r.exitCode).toBe(1);
+      expect(r.output).toContain("draft executed evidence counters must be non-negative safe integers");
+      const attested = mutate(`${PACKET}/release-evidence.json`, '"alerts":0', `"alerts":${alerts}`);
+      const r2 = run(attested);
+      expect(r2.exitCode).toBe(1);
+      expect(r2.output).toContain("executed evidence counters must be non-negative safe integers");
+    }
+  });
+
+  test("builder allowlist: exactly one valid attested candidate section (F3)", () => {
+    const v = CANDIDATE;
+    expect(validateCandidateChangelogStatus(`## [${v}] — attested\n\n- x\n`, v)).toBeNull();
+    expect(validateCandidateChangelogStatus(`## [${v}] — attested 2026-12-14\n\n- x\n`, v)).toBeNull();
+    const rejected: [string, string][] = [
+      ["missing", "## [Unreleased]\n\n- x\n"],
+      ["exact draft", `## [${v}] — draft, candidate preparation only\n\n- x\n`],
+      ["reworded draft", `## [${v}] — draft candidate, almost ready\n\n- x\n`],
+      ["malformed attested suffix", `## [${v}] — attested, published 2026-12-14\n\n- x\n`],
+      ["published", `## [${v}] — published 2026-12-14\n\n- x\n`],
+      ["duplicate attested", `## [${v}] — attested 2026-12-14\n\n- x\n\n## [${v}] — attested 2026-12-14\n\n- y\n`],
+      ["draft plus attested", `## [${v}] — draft, candidate preparation only\n\n- x\n\n## [${v}] — attested 2026-12-14\n\n- y\n`],
+    ];
+    for (const [label, changelog] of rejected) {
+      expect(validateCandidateChangelogStatus(changelog, v), label).not.toBeNull();
+    }
+    expect(validateCandidateChangelogStatus(rejected[1]![1], v)).toContain("not attested");
+    expect(validateCandidateChangelogStatus(rejected[5]![1], v)).toContain("exactly one");
   });
 
 });

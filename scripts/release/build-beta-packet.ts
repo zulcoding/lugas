@@ -46,6 +46,43 @@ function argValue(name: string): string | undefined {
   return i !== -1 ? process.argv[i + 1] : undefined;
 }
 
+/**
+ * Allowlist (not denylist) for the candidate CHANGELOG status: packet
+ * assembly is permitted only when there is exactly one candidate
+ * section and its header is exactly the attested form
+ * `## [<version>] — attested` or `## [<version>] — attested YYYY-MM-DD`.
+ * Missing, malformed, duplicate, draft (exact or reworded), published,
+ * or superseded candidate sections are all rejected. Returns the
+ * rejection reason, or null when assembly may proceed.
+ */
+export function validateCandidateChangelogStatus(
+  changelog: string,
+  version: string,
+): string | null {
+  const sections = changelog.split(/^## /m).slice(1);
+  const candidateSections = sections.filter((s) => s.startsWith(`[${version}]`));
+  if (candidateSections.length !== 1) {
+    return (
+      `CHANGELOG must contain exactly one [${version}] candidate section, ` +
+      `found ${candidateSections.length} — packet assembly requires a single attested candidate section`
+    );
+  }
+  const header = candidateSections[0]!.split("\n")[0]!.trim();
+  const attested = new RegExp(
+    `^\\[${version.replaceAll(".", "\\.")}\\] — attested(?: \\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01]))?$`,
+  );
+  if (!attested.test(header)) {
+    return (
+      `CHANGELOG candidate status is not attested (header: "## ${header}") — ` +
+      `packet assembly requires exactly "## [${version}] — attested" or ` +
+      `"## [${version}] — attested YYYY-MM-DD" together with zero-failure, ` +
+      `zero-alert executed evidence; draft, published, superseded, and ` +
+      `reworded statuses are rejected`
+    );
+  }
+  return null;
+}
+
 function main() {
   if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
 
@@ -130,17 +167,15 @@ function main() {
   if (evidence.format !== "lugas-release-evidence-v2") {
     fail(`release evidence format mismatch: ${evidence.format} (expected lugas-release-evidence-v2)`);
   }
-  // A draft candidate is explicitly not qualified: assembling an attested
-  // packet under a draft CHANGELOG status would contradict the recorded
-  // status (the evidence checker fails that state). Promote the status
+  // Allowlist: assembling a packet is permitted only under exactly one
+  // candidate section with a valid attested header. A draft candidate
+  // (exact or reworded) is explicitly not qualified; missing, malformed,
+  // duplicate, published, and superseded statuses are likewise rejected
+  // here, without depending on the evidence checker. Promote the status
   // only together with the qualifying evidence.
   const changelog = readFileSync(resolve(ROOT, "CHANGELOG.md"), "utf8");
-  if (changelog.includes(`## [${BETA_VERSION}] — draft, candidate preparation only`)) {
-    fail(
-      `CHANGELOG candidate status is draft (not qualified) — packet assembly requires promoting ` +
-      `[${BETA_VERSION}] to attested together with zero-failure, zero-alert executed evidence`,
-    );
-  }
+  const statusError = validateCandidateChangelogStatus(changelog, BETA_VERSION);
+  if (statusError !== null) fail(statusError);
   if (evidence.packageSourceCommit !== PACKAGE_SOURCE_SHA) {
     fail(`release evidence bound to package source ${evidence.packageSourceCommit ?? "?"} ≠ required ${PACKAGE_SOURCE_SHA}`);
   }
@@ -717,4 +752,4 @@ historical artifacts live in \`docs/releases/history/\`.
   console.log(`Separation enforced: no publication executed.`);
 }
 
-main();
+if (import.meta.main) main();

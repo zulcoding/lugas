@@ -7,9 +7,14 @@
  * tarball digest, CHANGELOG status/dist-tag record, and explicit
  * pre- vs post-publication phase. A draft candidate (exact CHANGELOG
  * status "draft, candidate preparation only") is a supported PRE phase:
- * all identity/digest checks still apply, and draft must explicitly state
- * not qualified / not published with no dist-tag applied — a consistent
- * draft is truthful, not qualified. It does NOT query the registry, move
+ * all identity/digest checks still apply, and every canonical draft
+ * document (candidate CHANGELOG section, packet, checklist, packet
+ * README) must carry exactly one structured status declaration —
+ * draft; not qualified; not attested; not published; no dist-tag
+ * applied — and no affirmative status claim outside that declaration
+ * (future publication instructions in fenced code and promotion-to-
+ * attested phrasing are not present-tense claims). A consistent draft
+ * is truthful, not qualified. It does NOT query the registry, move
  * dist-tags, or decide publication — recorded dist-tag state is the state
  * documented at publication time, not live registry state.
  *
@@ -77,6 +82,16 @@ const PLATFORMS = ["Linux x86-64", "Linux arm64", "Windows x64", "macOS"] as con
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** The one structured draft status declaration every canonical draft
+ * document must carry verbatim, exactly once. Structured (not prose
+ * substring) so future publication instructions cannot satisfy or
+ * contradict it by accident. */
+const DRAFT_DECLARATION =
+  "**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`";
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
 
 class Checker {
   lines: string[] = [];
@@ -524,31 +539,59 @@ export function checkEvidence(
       // Draft must be explicit and must not claim qualification,
       // publication, or an applied dist-tag anywhere canonical.
       changelogPhase = "PRE";
-      const stripNegated = (doc: string) =>
-        doc.replace(/not (?:yet )?qualified/gi, "").replace(/\bunqualified\b/gi, "");
-      const claims: [string, boolean][] = [
-        ["CHANGELOG states not published", /not published/i.test(section)],
-        ["CHANGELOG states not qualified/attested", /not (?:qualified|attested)/i.test(section)],
-        ["RELEASE_PACKET states draft", /\bdraft\b/i.test(packet)],
-        ["CHECKLIST states draft", /\bdraft\b/i.test(checklist)],
-        ["packet README states draft", /\bdraft\b/i.test(packetReadme)],
-      ];
-      for (const [label, present] of claims) {
-        if (present) c.ok("changelog", `[${candidate}] draft: ${label}`);
-        else c.finding("changelog", `[${candidate}] draft but ${label} is missing — draft status must be explicit`);
-      }
       const candidateRe = candidate.replaceAll(".", "\\.");
-      if (
-        /\bPublished \d{4}-/.test(section) ||
-        new RegExp(`beta\\s*->\\s*\`?${candidateRe}`).test(section) ||
-        section.split(/(?<=[.!])\s+/).some((sentence) => /`beta`\s+dist-tag/.test(sentence) && new RegExp(`(?<![0-9A-Za-z.-])v?${candidateRe}(?![0-9A-Za-z.-])`).test(sentence))
-      ) {
-        c.finding("changelog", `[${candidate}] draft contradicts a published/dist-tag record in the section`);
-      }
-      for (const [label, doc] of [["CHANGELOG section", section], ["RELEASE_PACKET.md", packet], ["CHECKLIST.md", checklist], ["packet README", packetReadme]] as const) {
-        if (/\bqualified\b/i.test(stripNegated(doc))) {
-          c.finding("changelog", `[${candidate}] draft but ${label} claims qualified — draft is not qualified`);
+      const canonicalDocs: [string, string][] = [
+        ["CHANGELOG section", section],
+        ["RELEASE_PACKET.md", packet],
+        ["CHECKLIST.md", checklist],
+        ["packet README", packetReadme],
+      ];
+      // F1: exactly one structured declaration per canonical document.
+      for (const [label, doc] of canonicalDocs) {
+        const declarations = doc.split(DRAFT_DECLARATION).length - 1;
+        if (declarations === 1) {
+          c.ok("changelog", `[${candidate}] draft: ${label} carries the structured status declaration (not qualified, not attested, not published, no dist-tag applied)`);
+        } else {
+          c.finding("changelog", `[${candidate}] draft but ${label} carries ${declarations} structured status declaration(s), expected exactly 1: ${DRAFT_DECLARATION}`);
         }
+      }
+      // F1: reject affirmative status claims anywhere canonical, outside
+      // the declaration itself. Fenced code (future owner publication
+      // instructions), negations, the recorded unpublished provenance
+      // flag, and promotion-to-attested future phrasing are stripped
+      // first so instructions for later do not read as claims for now.
+      const affirmativeClaim = (doc: string): string | undefined => {
+        const stripped = doc
+          .replace(/```[\s\S]*?```/g, " ")
+          .replaceAll(DRAFT_DECLARATION, " ")
+          .replace(/publishedToRegistry\W{0,4}false/gi, " ")
+          .replace(/\bnot (?:yet )?(?:qualified|attested|published)\b/gi, " ")
+          .replace(/\bnever (?:tagged or )?(?:qualified|attested|published)\b/gi, " ")
+          .replace(/\bno dist-tag applied\b/gi, " ")
+          .replace(/\bun(?:qualified|published)\b/gi, " ")
+          .replace(/\bpromot\w*\b[^.;\n]*\battested\b/gi, " ");
+        const word =
+          stripped.match(/\b(?:qualified|attested|published)\b/i) ??
+          stripped.match(/\bqualification (?:passed|succeeded|completed?)\b/i) ??
+          stripped.match(/\bpublication (?:complete|completed|done)\b/i) ??
+          stripped.match(/\bdist-tag (?:applied|moved|set|assigned|updated)\b/i) ??
+          stripped.match(new RegExp(`beta\\s*->\\s*\`?${candidateRe}`));
+        if (word !== null) return word[0];
+        const betaTagSentence = stripped
+          .split(/(?<=[.!])\s+/)
+          .some((sentence) => /`beta`\s+dist-tag/.test(sentence) && new RegExp(`(?<![0-9A-Za-z.-])v?${candidateRe}(?![0-9A-Za-z.-])`).test(sentence));
+        return betaTagSentence ? "`beta` dist-tag record" : undefined;
+      };
+      let affirmativeFound = false;
+      for (const [label, doc] of canonicalDocs) {
+        const claim = affirmativeClaim(doc);
+        if (claim !== undefined) {
+          affirmativeFound = true;
+          c.finding("changelog", `[${candidate}] draft but ${label} contains affirmative status claim "${claim}" — draft is not qualified, not attested, not published, with no dist-tag applied`);
+        }
+      }
+      if (!affirmativeFound) {
+        c.ok("changelog", `[${candidate}] draft: no affirmative qualified/attested/published/dist-tag claim in canonical documents`);
       }
       if (provenance?.publishedToRegistry !== false) {
         c.finding("changelog", `[${candidate}] draft requires provenance.publishedToRegistry=false`);
@@ -558,20 +601,51 @@ export function checkEvidence(
       // the packet), or the explicit draft variant. A zero-alert executed
       // record qualifies — promote the status instead of staying draft.
       if (isDraftEvidence) {
-        const perfGate = evidence?.perfGate as { status?: unknown; reason?: unknown; attemptRecord?: unknown } | undefined;
-        if (evidence?.status !== "draft" || perfGate?.status !== "inconclusive" ||
-            typeof perfGate.reason !== "string" || perfGate.reason.length === 0 ||
-            typeof perfGate.attemptRecord !== "string" || perfGate.attemptRecord.length === 0) {
-          c.finding("changelog", "draft evidence must record status=draft, perfGate.status=inconclusive, reason, and attemptRecord");
+        const perfGate = evidence?.perfGate as
+          | { status?: unknown; reason?: unknown; attemptRecord?: unknown; attempt?: unknown }
+          | undefined;
+        const attempt =
+          typeof perfGate?.attempt === "object" && perfGate.attempt !== null && !Array.isArray(perfGate.attempt)
+            ? (perfGate.attempt as Record<string, unknown>)
+            : undefined;
+        if (evidence?.packageName !== "lugas" || evidence?.packageVersion !== candidate) {
+          c.finding("changelog", `draft evidence package identity ${String(evidence?.packageName)}@${String(evidence?.packageVersion)} != canonical lugas@${candidate}`);
+        } else if (evidence?.status !== "draft" || perfGate?.status !== "inconclusive") {
+          c.finding("changelog", "draft evidence must record status=draft and perfGate.status=inconclusive");
+        } else if (typeof perfGate.reason !== "string" || perfGate.reason.trim().length === 0) {
+          c.finding("changelog", "draft evidence perfGate.reason must be non-empty after trim");
+        } else if (
+          typeof perfGate.attemptRecord !== "string" ||
+          !/^docs\/reports\/[A-Za-z0-9._/-]+\.md$/.test(perfGate.attemptRecord) ||
+          perfGate.attemptRecord.split("/").includes("..")
+        ) {
+          c.finding("changelog", `draft evidence perfGate.attemptRecord must be a docs/reports/*.md path, got ${String(perfGate.attemptRecord)}`);
         } else if (evidence?.attestationCommit !== undefined || evidence?.blockingFailures !== undefined || evidence?.alerts !== undefined) {
           c.finding("changelog", "draft evidence must not carry attestationCommit or success counters — inconclusive is not executed");
+        } else if (attempt === undefined) {
+          c.finding("changelog", "draft evidence perfGate.attempt must record the inconclusive attempt as an object");
+        } else if (
+          !isNonNegativeSafeInteger(attempt.gateExitCode) ||
+          !isNonNegativeSafeInteger(attempt.blockingFailures) ||
+          !isNonNegativeSafeInteger(attempt.alerts)
+        ) {
+          c.finding("changelog", `draft evidence perfGate.attempt counters must be non-negative safe integers: gateExitCode=${String(attempt.gateExitCode)} blockingFailures=${String(attempt.blockingFailures)} alerts=${String(attempt.alerts)}`);
+        } else if (attempt.blockingFailures === 0 && attempt.alerts === 0) {
+          c.finding("changelog", "draft evidence nested attempt records zero-failure, zero-alert success — that contradicts inconclusive; promote status to attested with executed evidence instead of staying draft");
         } else {
-          c.ok("changelog", `[${candidate}] draft evidence inconclusive: ${perfGate.reason}`);
+          c.ok("changelog", `[${candidate}] draft evidence inconclusive: ${perfGate.reason.trim()}`);
         }
       } else if (evidence?.format !== "lugas-release-evidence-v2") {
         c.finding("changelog", `release evidence format ${String(evidence?.format)} is neither executed v2 nor draft v1`);
-      } else if (evidence?.blockingFailures !== 0 || typeof evidence?.alerts !== "number") {
-        c.finding("changelog", "draft executed evidence must record blockingFailures=0 and numeric alerts");
+      } else if (
+        (evidence?.packageName !== undefined && evidence.packageName !== "lugas") ||
+        (evidence?.packageVersion !== undefined && evidence.packageVersion !== candidate)
+      ) {
+        c.finding("changelog", `executed evidence package identity ${String(evidence?.packageName)}@${String(evidence?.packageVersion)} != canonical lugas@${candidate}`);
+      } else if (!isNonNegativeSafeInteger(evidence?.blockingFailures) || !isNonNegativeSafeInteger(evidence?.alerts)) {
+        c.finding("changelog", `draft executed evidence counters must be non-negative safe integers: blockingFailures=${String(evidence?.blockingFailures)} alerts=${String(evidence?.alerts)}`);
+      } else if (evidence.blockingFailures !== 0) {
+        c.finding("changelog", `draft executed evidence records ${evidence.blockingFailures} blocking failure(s) — draft disposition requires blockingFailures=0 with alerts making qualification inconclusive, or the draft variant`);
       } else if (evidence.alerts === 0) {
         c.finding("changelog", `[${candidate}] draft but executed evidence has 0 alerts — promote status to attested or record the blocker`);
       } else if (!/inconclusive/i.test(packet)) {
@@ -637,6 +711,18 @@ export function checkEvidence(
   }
   if (!isDraftEvidence && evidence !== undefined && evidence.format !== "lugas-release-evidence-v2") {
     c.finding("changelog", `release evidence format ${String(evidence.format)} is not lugas-release-evidence-v2`);
+  }
+  // Executed counters, wherever recorded, are counts: negative or
+  // fractional values are malformed evidence in any phase (the draft
+  // branch above reports its own specific diagnostic).
+  if (
+    !isDraftEvidence &&
+    evidence?.format === "lugas-release-evidence-v2" &&
+    changelogStatus !== "draft" &&
+    (evidence.blockingFailures !== undefined || evidence.alerts !== undefined) &&
+    (!isNonNegativeSafeInteger(evidence.blockingFailures) || !isNonNegativeSafeInteger(evidence.alerts))
+  ) {
+    c.finding("changelog", `executed evidence counters must be non-negative safe integers: blockingFailures=${String(evidence.blockingFailures)} alerts=${String(evidence.alerts)}`);
   }
 
   // 7. Evidence docs: present, and no unverified registry claim for a

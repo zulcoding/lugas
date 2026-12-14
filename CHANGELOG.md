@@ -6,10 +6,13 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ## [0.1.0-beta.9] — draft, candidate preparation only
 
-Not published, not qualified, and not attested; no dist-tag applied.
-Successor to beta.8 carrying the fixes below. S6 qualification attempt was
-inconclusive on a loaded shared host (benchmark drift, cpuModel mismatch);
-no performance claim. Owner publish gate remains after a qualifying gate
+**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`
+
+Successor to beta.8 carrying the fixes below. Host conditions prevented
+reliable qualification in the S6 attempt (loaded shared host, benchmark
+drift, cpuModel mismatch), so the attempt was inconclusive and no
+performance claim is made. Functional regressions remain unconfirmed
+pending a clean rerun. Owner publish gate remains after a qualifying gate
 run on a baseline-compatible quiet host.
 
 ### Fixed

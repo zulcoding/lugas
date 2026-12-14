@@ -1,8 +1,10 @@
 # Draft beta artifact set — owner publication pending
 
-Draft candidate — not qualified, not attested, not published; no dist-tag applied.
-Performance qualification inconclusive on the S6 attempt host (loaded shared
-host, cpuModel drift); see `RELEASE_PACKET.md` §4 and
+**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`
+
+Host conditions prevented reliable qualification on the S6 attempt host
+(loaded shared host, cpuModel drift); functional regressions remain
+unconfirmed pending a clean rerun. See `RELEASE_PACKET.md` §4 and
 `docs/reports/issues/451-S6-beta9-qualification.md`.
 
 | Field | Value |
