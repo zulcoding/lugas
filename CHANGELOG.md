@@ -4,6 +4,11 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ## [Unreleased]
 
+## [0.1.0-beta.9] — draft, candidate preparation only
+
+Not published or attested. Successor to beta.8 carrying the fixes below;
+benchmark comparison inconclusive due to drift, no performance claim.
+
 ### Fixed
 
 - CA-22 salvage: `serve()` validation (`LUGAS_BODY_003`, `LUGAS_WS_002`) and

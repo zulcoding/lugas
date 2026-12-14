@@ -27,5 +27,11 @@
  * so the candidate is re-cut instead of publishing a claim no matrix backs.
  * src/ is byte-identical to the beta.7 source (3d902b3) — this candidate
  * differs only in docs, evidence, and the release tooling itself.
+ *
+ * beta.9 (2026-12-14): candidate preparation only; not published or
+ * attested. Successor carrying the CA-22 serve/lifecycle/route-guard fixes
+ * and CA-26 verify-gate fixes merged upstream (#490/#491), plus fork S1
+ * release-branch audit guard, S2 installed-artifact regression, S3 evidence
+ * consistency. Benchmark comparison inconclusive due to drift; no perf claim.
  */
-export const CANDIDATE_VERSION = "0.1.0-beta.8";
+export const CANDIDATE_VERSION = "0.1.0-beta.9";
