@@ -1,8 +1,8 @@
 {
   "format": "lugas-sbom-v0",
-  "generatedAt": "2026-12-04T00:50:49.921Z",
+  "generatedAt": "2026-12-14T14:01:54.091Z",
   "packageName": "lugas",
-  "packageVersion": "0.1.0-beta.8",
+  "packageVersion": "0.1.0-beta.9",
   "derivation": "staged package.json dependencies/optionalDependencies/peerDependencies",
   "productionDependencies": [],
   "devDependencies": [
@@ -43,9 +43,9 @@
     {
       "name": "lugas-client-browser",
       "path": "build/lugas-client.esm.js",
-      "sha256": "25b3fa0b3fad03273ee81d7dff170b0ea5c0dfe3d34604a6e634c522882b562f",
+      "sha256": "55d7099b42077f2d4c2b1e21e46ce9d42de4b2256ede8bab8f68357a97e7033e",
       "builtFrom": "src/client/index.ts",
-      "builtBy": "scripts/release/build-browser-client.ts (Bun 1.4.0, target=browser, format=esm)"
+      "builtBy": "scripts/release/build-browser-client.ts (Bun 1.4.4, target=browser, format=esm)"
     }
   ],
   "tarballEntryCount": 222,
