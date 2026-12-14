@@ -18,7 +18,7 @@ CA-22 sits in CHANGELOG `[Unreleased]`, in no candidate yet. Stable
 One read-only, offline, fail-closed checker,
 `scripts/release/check-evidence-consistency.ts` (same exit contract as
 the S1 audit: `0` pass, `1` findings, `2` checker error, error wins),
-wired into `bun run verify` as the fast local `evidence` check and
+wired into `bun run verify` as the fast local `evidence` check (INCONCLUSIVE renders as INCONCLUSIVE in dev/CI verify and fails release-mode verify) and
 covered by synthetic fixture tests. It checks:
 
 1. **Single candidate version** — exactly one `CANDIDATE_VERSION`

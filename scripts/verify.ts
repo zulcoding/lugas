@@ -4,8 +4,9 @@ import { resolve } from "node:path";
 import { checkBunVersion } from "./check-bun-version";
 import { resolvePerfGatePlan } from "./perf-gate-plan";
 import { CONSUMER_TIMEOUT_MS, mainTestCommand } from "./consumer-gate";
+import { resolveEvidenceStatus } from "./evidence-gate";
 
-type CheckResult = { name: string; status: "PASS" | "FAIL" | "SKIP"; output: string };
+type CheckResult = { name: string; status: "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE"; output: string };
 
 // CA-26: typecheck goes through `bun x` (no bunx binary assumption — some
 // installs ship only `bun`), and the subprocess-heavy consumer suites run
@@ -19,11 +20,6 @@ const checks: readonly (readonly [string, readonly string[]])[] = [
   ["typecheck", ["bun", "x", "tsc", "--noEmit"]],
   ["test", mainTestCommand()],
   ["consumers", ["bun", "run", "verify:consumers"]],
-  // #451 S3: recorded release evidence must agree with itself (candidate
-  // version, manifests, support claims, source identity, digests, phase).
-  // Local files only, no registry lookup; an INCONCLUSIVE tree line in a
-  // shallow clone stays visible and is never reported as PASS.
-  ["evidence", ["bun", "run", `${import.meta.dir}/release/check-evidence-consistency.ts`]],
 ];
 
 function help(): void {
@@ -58,6 +54,29 @@ async function main(): Promise<number> {
     results.push(result);
     console.log(`${result.status}: ${result.output || "(no output)"}`);
   }
+  // #451 S3: recorded release evidence must agree with itself (candidate
+  // version, manifests, support claims, source identity, digests, phase).
+  // Local files only, no registry lookup. INCONCLUSIVE (shallow clone, tree
+  // not object-verified) stays INCONCLUSIVE in dev/CI verify and FAILs
+  // release-mode verify — it is never rendered as PASS (Dot gate PR #5).
+  const evidenceProc = Bun.spawn(
+    ["bun", "run", `${import.meta.dir}/release/check-evidence-consistency.ts`],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const [evidenceOut, evidenceErr] = await Promise.all([
+    new Response(evidenceProc.stdout).text(),
+    new Response(evidenceProc.stderr).text(),
+  ]);
+  const evidenceExit = await evidenceProc.exited;
+  const evidenceOutput = `${evidenceOut}${evidenceErr}`.trim();
+  const evidenceStatus = resolveEvidenceStatus({
+    exitCode: evidenceExit,
+    output: evidenceOutput,
+    release: process.env.LUGAS_PERF_RELEASE === "1",
+  });
+  results.push({ name: "evidence", status: evidenceStatus, output: evidenceOutput });
+  console.log(`== evidence ==\n${evidenceStatus}: ${evidenceOutput || "(no output)"}`);
+
   const docsPath = `${import.meta.dir}/verify-okf.ts`;
   if (await Bun.file(docsPath).exists()) {
     const result = await run("docs", ["bun", "run", docsPath]);
