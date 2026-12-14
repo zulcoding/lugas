@@ -1,35 +1,44 @@
 {
-  "format": "lugas-release-evidence-v2",
-  "packageSourceCommit": "1e96d146fafd7ed830b0596ce8c393052d2b729f",
-  "attestationCommit": "1e96d146fafd7ed830b0596ce8c393052d2b729f",
-  "measuredAt": "2026-12-04T01:00:07.062Z",
-  "bunVersion": "1.4.0",
-  "plainStaticRps": 96536,
-  "plainJsonRps": 94276,
-  "validatedPostRps": 51299,
-  "typecheckMs": 1613,
-  "clientBundleBytes": 16589,
-  "tarballSha256": "8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4",
-  "rawBunPlainStaticRps": 109730,
-  "rawBunValidatedPostRps": 63855,
-  "environment": {
-    "platform": "linux",
-    "arch": "x64",
-    "cpuModel": "AMD EPYC",
-    "bunVersion": "1.4.0"
+  "format": "lugas-release-evidence-draft-v1",
+  "status": "draft",
+  "packageName": "lugas",
+  "packageVersion": "0.1.0-beta.9",
+  "packageSourceCommit": "79feaea0970d027f325de45e309ca2fdbca80c3a",
+  "verificationCommit": "32dd5fc72241de45bd3e4c8c31ab5b167dfdb5e5",
+  "tarballSha256": "a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843",
+  "recordedAt": "2026-12-14T14:19:44Z",
+  "perfGate": {
+    "status": "inconclusive",
+    "reason": "loaded shared host (load average 5.54-22.38 on 4 vCPU during attempt; raw Bun comparator also ~1.4k rps) and cpuModel differs from baseline; measurements void for qualification, no performance claim",
+    "attemptRecord": "docs/reports/issues/451-S6-beta9-qualification.md",
+    "attempt": {
+      "bunVersion": "1.4.0",
+      "platform": "linux",
+      "arch": "x64",
+      "cpuModel": "AMD EPYC 9D25 126-Core Processor",
+      "baselineCpuModel": "AMD EPYC",
+      "loadAverageBefore": [
+        5.54,
+        8.69,
+        7.94
+      ],
+      "loadAverageAfter": [
+        3.06,
+        7.58,
+        7.6
+      ],
+      "plainStaticRps": 1468,
+      "plainJsonRps": 747,
+      "validatedPostRps": 344,
+      "rawBunPlainStaticRps": 1445,
+      "rawBunPlainJsonRps": 979,
+      "rawBunValidatedPostRps": 406,
+      "typecheckMs": 40418,
+      "clientBundleBytes": 16589,
+      "gateExitCode": 1,
+      "blockingFailures": 4,
+      "alerts": 3
+    }
   },
-  "loadAverage": {
-    "before": [
-      0,
-      0,
-      0
-    ],
-    "after": [
-      1.26,
-      0.32,
-      0.11
-    ]
-  },
-  "blockingFailures": 0,
-  "alerts": 0
+  "note": "DRAFT candidate only \u2014 not qualified, not attested, not published; no dist-tag applied. Qualification requires an executed zero-failure, zero-alert release gate on a baseline-compatible quiet host, then packet assembly and owner publication."
 }
