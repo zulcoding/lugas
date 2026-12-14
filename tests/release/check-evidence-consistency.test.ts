@@ -458,6 +458,49 @@ describe("check-evidence-consistency", () => {
     expect(run(future).exitCode).toBe(0);
   });
 
+  test("promotion claim is exempt only in future/conditional form (R1)", () => {
+    // Past-tense promotion claims fail even with a valid declaration.
+    for (const claim of ["Promoted to attested.", "Candidate was promoted to attested."]) {
+      const files = mutateFiles(makeDraftFiles(), `${PACKET}/RELEASE_PACKET.md`,
+        "Performance qualification inconclusive on this host.",
+        `Performance qualification inconclusive on this host. ${claim}`);
+      const r = run(files);
+      expect(r.exitCode, claim).toBe(1);
+      expect(r.output, claim).toContain('affirmative status claim "attested"');
+    }
+    // Explicit future/conditional promotion instructions pass.
+    const conditional = mutateFiles(makeDraftFiles(), `${PACKET}/CHECKLIST.md`,
+      "| Attestation Commit |",
+      "Promote the CHANGELOG status to attested only after the gate exits 0 " +
+        "with 0 blocking failures and 0 alerts. The status must be promoted " +
+        "to attested only with that executed evidence.\n| Attestation Commit |");
+    expect(run(conditional).exitCode).toBe(0);
+    // Existing owner-only fenced publication commands still pass.
+    const ownerCommands = mutateFiles(makeDraftFiles(), `${PACKET}/CHECKLIST.md`,
+      "| Attestation Commit |",
+      "```bash\nnpm publish ./lugas.tgz --tag beta\nnpm dist-tag ls lugas # beta -> " +
+        CANDIDATE + "\n```\n| Attestation Commit |");
+    expect(run(ownerCommands).exitCode).toBe(0);
+  });
+
+  test("declaration hidden in a fence or HTML comment does not count (R1)", () => {
+    const fencedOnly = mutateFiles(makeDraftFiles(), `${PACKET}/README.md`,
+      DRAFT_DECLARATION, "```md\n" + DRAFT_DECLARATION + "\n```");
+    const fencedResult = run(fencedOnly);
+    expect(fencedResult.exitCode).toBe(1);
+    expect(fencedResult.output).toContain("carries 0 structured status declaration(s)");
+    const commentOnly = mutateFiles(makeDraftFiles(), `${PACKET}/README.md`,
+      DRAFT_DECLARATION, `<!-- ${DRAFT_DECLARATION} -->`);
+    const commentResult = run(commentOnly);
+    expect(commentResult.exitCode).toBe(1);
+    expect(commentResult.output).toContain("carries 0 structured status declaration(s)");
+    // A visible declaration plus a quoted fenced copy still counts once.
+    const visiblePlusQuoted = mutateFiles(makeDraftFiles(), `${PACKET}/README.md`,
+      DRAFT_DECLARATION,
+      DRAFT_DECLARATION + "\n\n```md\n" + DRAFT_DECLARATION + "\n```");
+    expect(run(visiblePlusQuoted).exitCode).toBe(0);
+  });
+
   test("draft with zero-alert executed evidence must promote, not stay draft", () => {
     const files = mutateFiles(makeDraftFiles(), `${PACKET}/release-evidence.json`, '"alerts":3', '"alerts":0');
     expect(run(files).output).toContain("promote status to attested");
@@ -477,15 +520,17 @@ describe("check-evidence-consistency", () => {
     // field only, so the named diagnostic is the only possible cause.
     expect(run(makeDraftEvidenceFiles()).exitCode).toBe(0);
     const cases: [string, (e: Record<string, any>) => void, string][] = [
-      ["success counters", (e) => { e.blockingFailures = 0; e.alerts = 0; },
+      // N4: each case below mutates exactly one field.
+      ["success counter blockingFailures", (e) => { e.blockingFailures = 0; },
+        "must not carry attestationCommit or success counters"],
+      ["success counter alerts", (e) => { e.alerts = 0; },
         "must not carry attestationCommit or success counters"],
       ["blank reason", (e) => { e.perfGate.reason = " "; },
         "perfGate.reason must be non-empty after trim"],
       ["attemptRecord not a path", (e) => { e.perfGate.attemptRecord = "x"; },
         "perfGate.attemptRecord must be a docs/reports/*.md path"],
-      ["nested success attempt", (e) => {
-        e.perfGate.attempt = { gateExitCode: 0, blockingFailures: 0, alerts: 0 };
-      }, "nested attempt records zero-failure, zero-alert success"],
+      ["zero gate exit with nonzero counters", (e) => { e.perfGate.attempt.gateExitCode = 0; },
+        "gateExitCode=0 contradicts blockingFailures=4 alerts=3"],
       ["negative attempt alerts", (e) => { e.perfGate.attempt.alerts = -1; },
         "perfGate.attempt counters must be non-negative safe integers"],
       ["fractional attempt alerts", (e) => { e.perfGate.attempt.alerts = 0.5; },
@@ -502,6 +547,26 @@ describe("check-evidence-consistency", () => {
       expect(r.exitCode, label).toBe(1);
       expect(r.output, label).toContain(diagnostic);
     }
+  });
+
+  test("nested attempt gateExitCode cross-field invariants (N1)", () => {
+    // These cases are inherently multi-field (exit code + counters) and
+    // are kept out of the single-field table above on purpose (N4).
+    const success = run(mutateEvidence((e) => {
+      e.perfGate.attempt = { gateExitCode: 0, blockingFailures: 0, alerts: 0 };
+    }));
+    expect(success.exitCode).toBe(1);
+    expect(success.output).toContain("nested attempt records zero-failure, zero-alert success");
+    // Nonzero exit with zero counters: malformed/infrastructure failure,
+    // distinctly diagnosed — never an executed success.
+    const infra = run(mutateEvidence((e) => {
+      e.perfGate.attempt = { gateExitCode: 1, blockingFailures: 0, alerts: 0 };
+    }));
+    expect(infra.exitCode).toBe(1);
+    expect(infra.output).toContain("malformed/infrastructure-failure record, not an executed success");
+    expect(infra.output).not.toContain("zero-failure, zero-alert success");
+    // The recorded shape (nonzero exit, nonzero counters) passes.
+    expect(run(makeDraftEvidenceFiles()).exitCode).toBe(0);
   });
 
   test("executed v2 counters must be non-negative safe integers (F2)", () => {
@@ -536,6 +601,33 @@ describe("check-evidence-consistency", () => {
     }
     expect(validateCandidateChangelogStatus(rejected[1]![1], v)).toContain("not attested");
     expect(validateCandidateChangelogStatus(rejected[5]![1], v)).toContain("exactly one");
+  });
+
+  test("builder ignores pseudo-headings in fences/comments, rejects draft body (R2)", () => {
+    const v = CANDIDATE;
+    // Attested heading only inside a fenced example: no candidate section.
+    const fencedOnly =
+      "## [Unreleased]\n\nExample of a future release heading:\n\n" +
+      "```md\n## [" + v + "] — attested\n```\n";
+    expect(validateCandidateChangelogStatus(fencedOnly, v)).toContain("exactly one");
+    // Attested heading only inside an HTML comment: likewise absent.
+    const commentOnly = `## [Unreleased]\n\n<!-- ## [${v}] — attested -->\n`;
+    expect(validateCandidateChangelogStatus(commentOnly, v)).toContain("exactly one");
+    // A real draft section is not rescued by a fenced attested example.
+    const draftPlusExample =
+      `## [${v}] — draft, candidate preparation only\n\n- x\n\n` +
+      "```md\n## [" + v + "] — attested\n```\n";
+    expect(validateCandidateChangelogStatus(draftPlusExample, v)).toContain("not attested");
+    // Valid attested header over a contradictory draft declaration body.
+    const contradictory = `## [${v}] — attested\n\n${DRAFT_DECLARATION}\n\n- x\n`;
+    expect(validateCandidateChangelogStatus(contradictory, v))
+      .toContain("contradictory draft declaration");
+    // The same declaration quoted in a fence/comment is not the body.
+    const quoted =
+      `## [${v}] — attested\n\n- x\n\n` +
+      "```md\n" + DRAFT_DECLARATION + "\n```\n" +
+      `<!-- ${DRAFT_DECLARATION} -->\n`;
+    expect(validateCandidateChangelogStatus(quoted, v)).toBeNull();
   });
 
 });

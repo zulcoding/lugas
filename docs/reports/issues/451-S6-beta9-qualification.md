@@ -67,7 +67,7 @@ retained exactly as recorded:
 | Benchmark window — before the plain benchmark | 5.54 / 8.69 / 7.94 |
 | Performance-gate window — before the gate | 21.05 / 12.21 / 9.22 |
 | Performance-gate window — after the gate | 22.38 / 13.68 / 9.85 |
-| Evidence-recorded attempt window — `loadAverageAfter` in `release-evidence.json` | 3.06 / 7.58 / 7.60 (separate sampling window; no raw timestamp recorded for this sample, not reconciled against the gate window) |
+| Evidence-recorded attempt window — `loadAverageAfter` in `release-evidence.json` | 3.06 / 7.58 / 7.60 (timestamp unavailable; temporal relationship unverified — retained as recorded, not reconciled against the gate window) |
 | Full-verify window — before / after the separate release-mode verify | 20.31 / 14.35 / 10.25 before; 34.36 / 21.42 / 16.91 after (see Verification) |
 
 Host conditions prevented reliable qualification. Medians collapsed for

@@ -9,7 +9,7 @@
   "recordedAt": "2026-12-14T14:19:44Z",
   "perfGate": {
     "status": "inconclusive",
-    "reason": "host conditions prevented reliable qualification: loaded shared host on 4 vCPU (benchmark window load average 5.54/8.69/7.94 before the plain benchmark; performance-gate window 21.05/12.21/9.22 before the gate and 22.38/13.68/9.85 after; the evidence-recorded loadAverageAfter 3.06/7.58/7.60 is a separate sampling window, and the full-verify window is recorded separately in the attempt record; raw Bun comparator also ~1.4k rps) and cpuModel differs from baseline; measurements void for qualification, no performance claim; functional regressions remain unconfirmed pending a clean rerun",
+    "reason": "host conditions prevented reliable qualification: loaded shared host on 4 vCPU (benchmark window load average 5.54/8.69/7.94 before the plain benchmark; performance-gate window 21.05/12.21/9.22 before the gate and 22.38/13.68/9.85 after; the evidence-recorded loadAverageAfter 3.06/7.58/7.60 has timestamp unavailable and temporal relationship unverified, and the full-verify window is recorded separately in the attempt record; raw Bun comparator also ~1.4k rps) and cpuModel differs from baseline; measurements void for qualification, no performance claim; functional regressions remain unconfirmed pending a clean rerun",
     "attemptRecord": "docs/reports/issues/451-S6-beta9-qualification.md",
     "attempt": {
       "bunVersion": "1.4.0",
@@ -28,7 +28,7 @@
         7.58,
         7.6
       ],
-      "loadAverageAfterWindow": "evidence-recorded attempt window, separate sampling window from the performance-gate window (21.05/12.21/9.22 before the gate, 22.38/13.68/9.85 after, per S6 report) and from the full-verify window (20.31/14.35/10.25 before, 34.36/21.42/16.91 after, per S6 report); retained as recorded, not reconciled without raw evidence",
+      "loadAverageAfterWindow": "evidence-recorded attempt window; timestamp unavailable, temporal relationship unverified relative to the performance-gate window (21.05/12.21/9.22 before the gate, 22.38/13.68/9.85 after, per S6 report) and the full-verify window (20.31/14.35/10.25 before, 34.36/21.42/16.91 after, per S6 report); retained as recorded, not reconciled without raw evidence",
       "plainStaticRps": 1468,
       "plainJsonRps": 747,
       "validatedPostRps": 344,

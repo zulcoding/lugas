@@ -45,14 +45,14 @@ Publication remains strictly gated on owner approval, after a qualifying gate ru
 
 ## 4. Performance & Resource Budgets (Release Mode) — INCONCLUSIVE
 
-The S6 attempt ran the benchmarks at the package source commit with Bun 1.4.0, then the release gate from the verification commit. The host was heavily loaded (4 vCPU shared) and its CPU model string (`AMD EPYC 9D25 126-Core Processor`) differs from the baseline (`AMD EPYC`). Load averages were sampled in three distinct windows and must not be conflated; every figure below is retained exactly as recorded, with its window labeled:
+The S6 attempt ran the benchmarks at the package source commit with Bun 1.4.0, then the release gate from the verification commit. The host was heavily loaded (4 vCPU shared) and its CPU model string (`AMD EPYC 9D25 126-Core Processor`) differs from the baseline (`AMD EPYC`). Load averages were sampled in distinct sampling windows and must not be conflated; every figure below is retained exactly as recorded, with its window labeled:
 
 | Sampling window | Load average (1m / 5m / 15m) | Source |
 |---|---|---|
 | Benchmark window — before the plain benchmark | 5.54 / 8.69 / 7.94 | S6 report; also `release-evidence.json` `loadAverageBefore` |
 | Performance-gate window — before the gate | 21.05 / 12.21 / 9.22 | S6 report |
 | Performance-gate window — after the gate | 22.38 / 13.68 / 9.85 | S6 report |
-| Evidence-recorded attempt window — `loadAverageAfter` in `release-evidence.json` | 3.06 / 7.58 / 7.60 | `release-evidence.json` (separate sampling window; no raw timestamp for this sample is recorded, so it is not reconciled against the gate window) |
+| Evidence-recorded attempt window — `loadAverageAfter` in `release-evidence.json` | 3.06 / 7.58 / 7.60 | `release-evidence.json` (timestamp unavailable; temporal relationship unverified — retained as recorded, not reconciled against the gate window) |
 | Full-verify window — before / after the separate release-mode verify | 20.31 / 14.35 / 10.25 before; 34.36 / 21.42 / 16.91 after | S6 report, Verification section |
 
 Host conditions prevented reliable qualification. Medians collapsed for raw Bun as well as Lugas, so the measurements are void for qualification: **inconclusive, no performance claim**. Functional regressions remain unconfirmed pending a clean rerun.

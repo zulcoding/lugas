@@ -47,10 +47,70 @@ function argValue(name: string): string | undefined {
 }
 
 /**
+ * Visible Markdown: fenced code blocks (``` / ~~~, including an
+ * unterminated fence running to EOF) and HTML comments (including an
+ * unterminated comment) are blanked line-for-line, so a heading that
+ * exists only inside a fenced example or a comment is not a section.
+ * Duplicated from the evidence checker on purpose: the builder's
+ * enforcement stays independent of the checker.
+ */
+function visibleMarkdown(doc: string): string {
+  const out: string[] = [];
+  let fence: { marker: string; length: number } | undefined;
+  let inComment = false;
+  for (const line of doc.split("\n")) {
+    if (fence !== undefined) {
+      const close = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
+      if (close !== null && close[1]![0] === fence.marker && close[1]!.length >= fence.length) {
+        fence = undefined;
+      }
+      out.push("");
+      continue;
+    }
+    if (!inComment) {
+      const open = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+      // CommonMark: a backtick fence's info string may not contain backticks.
+      if (open !== null && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
+        fence = { marker: open[1]![0]!, length: open[1]!.length };
+        out.push("");
+        continue;
+      }
+    }
+    let rest = line;
+    let visible = "";
+    while (rest.length > 0) {
+      if (inComment) {
+        const end = rest.indexOf("-->");
+        if (end === -1) { rest = ""; break; }
+        rest = rest.slice(end + 3);
+        inComment = false;
+      } else {
+        const start = rest.indexOf("<!--");
+        if (start === -1) { visible += rest; break; }
+        visible += rest.slice(0, start);
+        rest = rest.slice(start + 4);
+        inComment = true;
+      }
+    }
+    out.push(visible);
+  }
+  return out.join("\n");
+}
+
+/** The structured draft declaration: contradictory inside an attested
+ * candidate section, however valid the header looks. */
+const DRAFT_DECLARATION =
+  "**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`";
+const DRAFT_DECLARATION_PAYLOAD =
+  "draft; not qualified; not attested; not published; no dist-tag applied";
+
+/**
  * Allowlist (not denylist) for the candidate CHANGELOG status: packet
  * assembly is permitted only when there is exactly one candidate
- * section and its header is exactly the attested form
- * `## [<version>] — attested` or `## [<version>] — attested YYYY-MM-DD`.
+ * section — identified from actual Markdown headings, ignoring fenced
+ * examples and HTML comments — its header is exactly the attested form
+ * `## [<version>] — attested` or `## [<version>] — attested YYYY-MM-DD`,
+ * and its visible body carries no contradictory draft declaration.
  * Missing, malformed, duplicate, draft (exact or reworded), published,
  * or superseded candidate sections are all rejected. Returns the
  * rejection reason, or null when assembly may proceed.
@@ -59,7 +119,7 @@ export function validateCandidateChangelogStatus(
   changelog: string,
   version: string,
 ): string | null {
-  const sections = changelog.split(/^## /m).slice(1);
+  const sections = visibleMarkdown(changelog).split(/^ {0,3}## /m).slice(1);
   const candidateSections = sections.filter((s) => s.startsWith(`[${version}]`));
   if (candidateSections.length !== 1) {
     return (
@@ -78,6 +138,19 @@ export function validateCandidateChangelogStatus(
       `"## [${version}] — attested YYYY-MM-DD" together with zero-failure, ` +
       `zero-alert executed evidence; draft, published, superseded, and ` +
       `reworded statuses are rejected`
+    );
+  }
+  // R2: a valid attested header over a body that still declares draft
+  // is contradictory — the header alone never attests the candidate.
+  // (Sections come from visible Markdown, so a declaration quoted in a
+  // fenced example or comment does not trigger this.)
+  const body = candidateSections[0]!.split("\n").slice(1).join("\n");
+  if (body.includes(DRAFT_DECLARATION) || body.includes(DRAFT_DECLARATION_PAYLOAD)) {
+    return (
+      `CHANGELOG candidate section header is attested but its body still ` +
+      `carries the contradictory draft declaration ("${DRAFT_DECLARATION_PAYLOAD}") — ` +
+      `remove the draft declaration only together with the qualifying ` +
+      `zero-failure, zero-alert executed evidence`
     );
   }
   return null;
@@ -636,7 +709,11 @@ set -euo pipefail
 BETA_VERSION='${BETA_VERSION}'
 REGISTRY='https://registry.npmjs.org/'
 ( cd docs/releases/beta && sha256sum --check SHA256SUMS )
-npm whoami >/dev/null                            # must be authenticated as the owner
+npm whoami --registry="$REGISTRY" >/dev/null     # must be authenticated as the owner
+# Record the prior latest BEFORE publishing: step 3/5 assert it is unchanged.
+PRIOR_LATEST="$(npm view lugas dist-tags.latest --registry="$REGISTRY")"
+test -n "$PRIOR_LATEST"
+test "$PRIOR_LATEST" != "$BETA_VERSION"
 
 # Successor-release check (beta.2+): the PACKAGE name is already claimed;
 # what must be free is THIS VERSION. A successful, well-formed version-list
@@ -667,11 +744,15 @@ git push origin "v${BETA_VERSION}"
 npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
   --access public \\
   --tag beta \\
-  --registry=https://registry.npmjs.org/
+  --registry="$REGISTRY"
 
-# 3. Post-publication verification
-npm view lugas@${BETA_VERSION} version dist.integrity dist.tarball --registry=https://registry.npmjs.org/
-npm dist-tag ls lugas   # REQUIRED: beta -> ${BETA_VERSION} AND latest unchanged (verify the prior latest)
+# 3. Post-publication verification — assert exact values, not just exit 0:
+#    beta moved to this candidate AND latest is the recorded prior latest.
+test "$(npm view "lugas@${BETA_VERSION}" version --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.beta --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.latest --registry="$REGISTRY")" = "$PRIOR_LATEST"
+npm view lugas@${BETA_VERSION} version dist.integrity dist.tarball --registry="$REGISTRY"
+npm dist-tag ls lugas --registry="$REGISTRY"
 
 # 4. GitHub release with the attested artifacts
 gh release create "v${BETA_VERSION}" \
@@ -688,15 +769,17 @@ gh release create "v${BETA_VERSION}" \
 #    to the attested digest, then run the exact-version consumer battery and
 #    check BOTH dist-tags separately.
 cd "$(mktemp -d)"
-npm pack "lugas@${BETA_VERSION}" --registry=https://registry.npmjs.org/
+npm pack "lugas@${BETA_VERSION}" --registry="$REGISTRY"
 echo "${actualTarballHash}  lugas-${BETA_VERSION}.tgz" | sha256sum --check -
 bun init -y >/dev/null 2>&1
-bun add "lugas@${BETA_VERSION}" --registry=https://registry.npmjs.org/
+bun add "lugas@${BETA_VERSION}" --registry="$REGISTRY"
 bun -e 'const l = require("lugas"); if (typeof l.defineApp !== "function") process.exit(1); console.log("root export OK");'
 bun -e 'const c = require("lugas/client"); if (typeof c.createClient !== "function") process.exit(1); console.log("client export OK");'
-bunx lugas --version                          # must print: lugas v${BETA_VERSION}
-npm view "lugas@${BETA_VERSION}" version         # ${BETA_VERSION}
-npm dist-tag ls lugas                          # beta -> ${BETA_VERSION}; latest unchanged (verify the prior latest)
+test "$(bunx lugas --version)" = "lugas v$BETA_VERSION"
+test "$(npm view "lugas@${BETA_VERSION}" version --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.beta --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.latest --registry="$REGISTRY")" = "$PRIOR_LATEST"
+npm dist-tag ls lugas --registry="$REGISTRY"
 cd - >/dev/null
 \`\`\`
 

@@ -11,9 +11,13 @@
  * document (candidate CHANGELOG section, packet, checklist, packet
  * README) must carry exactly one structured status declaration —
  * draft; not qualified; not attested; not published; no dist-tag
- * applied — and no affirmative status claim outside that declaration
- * (future publication instructions in fenced code and promotion-to-
- * attested phrasing are not present-tense claims). A consistent draft
+ * applied — counted on visible Markdown only (a declaration hidden in
+ * a fenced example or HTML comment does not count) — and no affirmative
+ * status claim outside that declaration (future publication instructions
+ * in fenced code are not present-tense claims, and a promotion-to-
+ * attested phrase is exempt only inside an explicit future/conditional
+ * construction; "promoted to attested" as a past claim fails). A
+ * consistent draft
  * is truthful, not qualified. It does NOT query the registry, move
  * dist-tags, or decide publication — recorded dist-tag state is the state
  * documented at publication time, not live registry state.
@@ -88,6 +92,95 @@ const SHA256 = /^[0-9a-f]{64}$/;
  * contradict it by accident. */
 const DRAFT_DECLARATION =
   "**Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`";
+
+/**
+ * Visible Markdown: fenced code blocks (``` / ~~~, including an
+ * unterminated fence running to EOF) and HTML comments (including an
+ * unterminated comment) are blanked line-for-line. Canonical status
+ * content must be visible to a reader — a declaration or heading that
+ * exists only inside a fenced example or a comment is not canonical,
+ * and future owner instructions inside fences are not present-tense
+ * claims. Line count is preserved so section structure stays aligned.
+ */
+function visibleMarkdown(doc: string): string {
+  const out: string[] = [];
+  let fence: { marker: string; length: number } | undefined;
+  let inComment = false;
+  for (const line of doc.split("\n")) {
+    if (fence !== undefined) {
+      const close = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
+      if (close !== null && close[1]![0] === fence.marker && close[1]!.length >= fence.length) {
+        fence = undefined;
+      }
+      out.push("");
+      continue;
+    }
+    if (!inComment) {
+      const open = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+      // CommonMark: a backtick fence's info string may not contain backticks.
+      if (open !== null && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
+        fence = { marker: open[1]![0]!, length: open[1]!.length };
+        out.push("");
+        continue;
+      }
+    }
+    let rest = line;
+    let visible = "";
+    while (rest.length > 0) {
+      if (inComment) {
+        const end = rest.indexOf("-->");
+        if (end === -1) { rest = ""; break; }
+        rest = rest.slice(end + 3);
+        inComment = false;
+      } else {
+        const start = rest.indexOf("<!--");
+        if (start === -1) { visible += rest; break; }
+        visible += rest.slice(0, start);
+        rest = rest.slice(start + 4);
+        inComment = true;
+      }
+    }
+    out.push(visible);
+  }
+  return out.join("\n");
+}
+
+/** The structured declaration counts only as a visible line of its own
+ * (up to 3 leading spaces, per Markdown block rules). */
+const DRAFT_DECLARATION_LINE = new RegExp(
+  `^ {0,3}${DRAFT_DECLARATION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+  "gm",
+);
+
+/**
+ * Promotion-to-attested is exempt from the affirmative scan ONLY inside
+ * an explicit future/conditional construction — the forms the canonical
+ * documents actually need:
+ *   - conditional marker first: "must go green only with … status
+ *     promoted to attested", "requires … CHANGELOG status promoted
+ *     from draft to attested", "will be promoted to attested";
+ *   - imperative first: "promote the status to attested only after …".
+ * The span between marker and promotion phrase may not itself contain a
+ * status claim word or a past-tense assertion (was / has been / already),
+ * so the exemption cannot swallow an affirmative claim. A bare
+ * "Promoted to attested." or "Candidate was promoted to attested." has
+ * no conditional marker and is scanned as the claim it is.
+ */
+const PROMOTION_PHRASE = String.raw`promot\w*\s+(?:(?:from\s+draft|(?:the\s+)?(?:CHANGELOG\s+)?status|draft)\s+)?to\s+attested`;
+const CONDITIONAL_PROMOTION = new RegExp(
+  String.raw`\b(?:only\s+(?:with|after|when|once)|requires?|must|will|would|should|shall)\b` +
+    String.raw`(?:(?!\b(?:qualified|attested|published|was|already)\b)(?!\bhas\s+been\b)` +
+    String.raw`(?!\bqualification\s+(?:passed|succeeded|completed?)\b)` +
+    String.raw`(?!\bpublication\s+(?:complete|completed|done)\b)` +
+    String.raw`(?!\bdist-tag\s+(?:applied|moved|set|assigned|updated)\b)(?!beta\s*->)(?:[^.\n]|\.(?=\d))){0,320}?` +
+    String.raw`\b${PROMOTION_PHRASE}\b`,
+  "gi",
+);
+const IMPERATIVE_PROMOTION = new RegExp(
+  String.raw`\bpromot(?:e|ing|ion)\s+(?:(?:from\s+draft|(?:the\s+)?(?:CHANGELOG\s+)?status|draft)\s+)?to\s+attested\b` +
+    String.raw`(?=(?:(?!\b(?:qualified|published)\b)[^.;\n]){0,80}?\bonly\s+(?:after|when|once|with)\b)`,
+  "gi",
+);
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -471,7 +564,8 @@ export function checkEvidence(
 
   // 6. CHANGELOG status, dist-tag record, and phase separation.
   const changelog = text(files, "CHANGELOG.md") ?? "";
-  const sections = changelog.split(/^## /m).slice(1);
+  // Headings inside fenced examples or HTML comments are not sections.
+  const sections = visibleMarkdown(changelog).split(/^ {0,3}## /m).slice(1);
   const unreleased = sections.filter((s) => s.startsWith("[Unreleased]"));
   if (unreleased.length !== 1) c.finding("changelog", `expected exactly one [Unreleased] section, found ${unreleased.length}`);
   else c.ok("changelog", `[Unreleased] present (${unreleased[0]!.trim().split("\n").length} lines; may be empty)`);
@@ -546,30 +640,34 @@ export function checkEvidence(
         ["CHECKLIST.md", checklist],
         ["packet README", packetReadme],
       ];
-      // F1: exactly one structured declaration per canonical document.
+      // F1/R1: exactly one structured declaration per canonical
+      // document, counted on visible Markdown only — a declaration
+      // inside a fenced example or an HTML comment does not count.
       for (const [label, doc] of canonicalDocs) {
-        const declarations = doc.split(DRAFT_DECLARATION).length - 1;
+        const declarations = [...visibleMarkdown(doc).matchAll(DRAFT_DECLARATION_LINE)].length;
         if (declarations === 1) {
           c.ok("changelog", `[${candidate}] draft: ${label} carries the structured status declaration (not qualified, not attested, not published, no dist-tag applied)`);
         } else {
           c.finding("changelog", `[${candidate}] draft but ${label} carries ${declarations} structured status declaration(s), expected exactly 1: ${DRAFT_DECLARATION}`);
         }
       }
-      // F1: reject affirmative status claims anywhere canonical, outside
-      // the declaration itself. Fenced code (future owner publication
-      // instructions), negations, the recorded unpublished provenance
-      // flag, and promotion-to-attested future phrasing are stripped
-      // first so instructions for later do not read as claims for now.
+      // F1/R1: reject affirmative status claims anywhere canonical,
+      // outside the declaration itself. The scan runs on visible
+      // Markdown (fenced future owner instructions and HTML comments
+      // are not present-tense claims); negations, the recorded
+      // unpublished provenance flag, and promotion-to-attested phrases
+      // inside explicit future/conditional constructions only are
+      // stripped first. A past-tense promotion claim is not exempt.
       const affirmativeClaim = (doc: string): string | undefined => {
-        const stripped = doc
-          .replace(/```[\s\S]*?```/g, " ")
+        const stripped = visibleMarkdown(doc)
           .replaceAll(DRAFT_DECLARATION, " ")
           .replace(/publishedToRegistry\W{0,4}false/gi, " ")
           .replace(/\bnot (?:yet )?(?:qualified|attested|published)\b/gi, " ")
           .replace(/\bnever (?:tagged or )?(?:qualified|attested|published)\b/gi, " ")
           .replace(/\bno dist-tag applied\b/gi, " ")
           .replace(/\bun(?:qualified|published)\b/gi, " ")
-          .replace(/\bpromot\w*\b[^.;\n]*\battested\b/gi, " ");
+          .replace(CONDITIONAL_PROMOTION, " ")
+          .replace(IMPERATIVE_PROMOTION, " ");
         const word =
           stripped.match(/\b(?:qualified|attested|published)\b/i) ??
           stripped.match(/\bqualification (?:passed|succeeded|completed?)\b/i) ??
@@ -630,6 +728,22 @@ export function checkEvidence(
           !isNonNegativeSafeInteger(attempt.alerts)
         ) {
           c.finding("changelog", `draft evidence perfGate.attempt counters must be non-negative safe integers: gateExitCode=${String(attempt.gateExitCode)} blockingFailures=${String(attempt.blockingFailures)} alerts=${String(attempt.alerts)}`);
+        } else if (
+          attempt.gateExitCode === 0 &&
+          (attempt.blockingFailures > 0 || attempt.alerts > 0)
+        ) {
+          // N1 cross-field invariant: blocking failures/alerts make the
+          // gate exit nonzero; a zero exit cannot carry nonzero counters.
+          c.finding("changelog", `draft evidence nested attempt gateExitCode=0 contradicts blockingFailures=${attempt.blockingFailures} alerts=${attempt.alerts} — a gate with blocking failures or alerts exits nonzero; the recorded attempt is internally inconsistent`);
+        } else if (
+          attempt.gateExitCode !== 0 &&
+          attempt.blockingFailures === 0 &&
+          attempt.alerts === 0
+        ) {
+          // N1: nonzero exit with zero counters is a malformed or
+          // infrastructure-failure record, not an executed success —
+          // named distinctly so it is never read as qualification.
+          c.finding("changelog", `draft evidence nested attempt gateExitCode=${attempt.gateExitCode} with zero blocking failures and zero alerts is a malformed/infrastructure-failure record, not an executed success — record the actual gate counters for the inconclusive attempt`);
         } else if (attempt.blockingFailures === 0 && attempt.alerts === 0) {
           c.finding("changelog", "draft evidence nested attempt records zero-failure, zero-alert success — that contradicts inconclusive; promote status to attested with executed evidence instead of staying draft");
         } else {

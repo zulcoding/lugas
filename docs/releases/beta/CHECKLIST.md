@@ -40,7 +40,11 @@ set -euo pipefail
 BETA_VERSION='0.1.0-beta.9'
 REGISTRY='https://registry.npmjs.org/'
 ( cd docs/releases/beta && sha256sum --check SHA256SUMS )
-npm whoami >/dev/null                            # must be authenticated as the owner
+npm whoami --registry="$REGISTRY" >/dev/null     # must be authenticated as the owner
+# Record the prior latest BEFORE publishing: step 3/5 assert it is unchanged.
+PRIOR_LATEST="$(npm view lugas dist-tags.latest --registry="$REGISTRY")"
+test -n "$PRIOR_LATEST"
+test "$PRIOR_LATEST" != "$BETA_VERSION"
 # Successor-release check: the PACKAGE name is already claimed; what must
 # be free is THIS VERSION. A successful, well-formed version-list response
 # is REQUIRED — a failed or malformed lookup aborts, never reads as
@@ -68,11 +72,15 @@ git push origin "v0.1.0-beta.9"
 npm publish ./docs/releases/beta/lugas-0.1.0-beta.9.tgz \
   --access public \
   --tag beta \
-  --registry=https://registry.npmjs.org/
+  --registry="$REGISTRY"
 
-# 3. Post-publication verification
-npm view lugas@0.1.0-beta.9 version dist.integrity dist.tarball --registry=https://registry.npmjs.org/
-npm dist-tag ls lugas   # REQUIRED: beta -> 0.1.0-beta.9 AND latest unchanged (verify the prior latest)
+# 3. Post-publication verification — assert exact values, not just exit 0:
+#    beta moved to this candidate AND latest is the recorded prior latest.
+test "$(npm view "lugas@$BETA_VERSION" version --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.beta --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.latest --registry="$REGISTRY")" = "$PRIOR_LATEST"
+npm view lugas@0.1.0-beta.9 version dist.integrity dist.tarball --registry="$REGISTRY"
+npm dist-tag ls lugas --registry="$REGISTRY"
 
 # 4. GitHub release with the packet artifacts attached
 gh release create "v0.1.0-beta.9" \
@@ -90,15 +98,17 @@ gh release create "v0.1.0-beta.9" \
 #    acceptance: root export, client export, and CLI, and check BOTH
 #    dist-tags separately.
 cd "$(mktemp -d)"
-npm pack "lugas@0.1.0-beta.9" --registry=https://registry.npmjs.org/
+npm pack "lugas@0.1.0-beta.9" --registry="$REGISTRY"
 echo "a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843  lugas-0.1.0-beta.9.tgz" | sha256sum --check -
 bun init -y >/dev/null 2>&1
-bun add "lugas@0.1.0-beta.9" --registry=https://registry.npmjs.org/
+bun add "lugas@0.1.0-beta.9" --registry="$REGISTRY"
 bun -e 'const l = require("lugas"); if (typeof l.defineApp !== "function") process.exit(1); console.log("root export OK");'
 bun -e 'const c = require("lugas/client"); if (typeof c.createClient !== "function") process.exit(1); console.log("client export OK");'
-bunx lugas --version                          # must print: lugas v0.1.0-beta.9
-npm view "lugas@0.1.0-beta.9" version         # 0.1.0-beta.9
-npm dist-tag ls lugas                          # beta -> 0.1.0-beta.9; latest unchanged (verify the prior latest)
+test "$(bunx lugas --version)" = "lugas v$BETA_VERSION"
+test "$(npm view "lugas@$BETA_VERSION" version --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.beta --registry="$REGISTRY")" = "$BETA_VERSION"
+test "$(npm view lugas dist-tags.latest --registry="$REGISTRY")" = "$PRIOR_LATEST"
+npm dist-tag ls lugas --registry="$REGISTRY"
 cd - >/dev/null
 ```
 
