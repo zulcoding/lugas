@@ -314,13 +314,16 @@ try {
     const body = thrown(() => {
       server = app.serve({ ...options, maxRequestBodySize: 10 });
     }, "body ceiling");
-    check(body.code === "LUGAS_BODY_003" || /LUGAS_BODY_003|ceiling/i.test(body.message),
+    check(body.code === "LUGAS_BODY_003" ||
+      (body.code === undefined && /\bLUGAS_BODY_003\b/.test(body.message)),
       "wrong body ceiling diagnostic: " + body.message);
     check(initCount === 0, "invalid body ceiling ran init");
 
-    thrown(() => {
+    const bind = thrown(() => {
       server = app.serve({ ...options, port: blocker.port! });
     }, "occupied port");
+    check(/EADDRINUSE|in use/i.test(bind.message) && bind.message.includes(String(blocker.port)),
+      "occupied-port failure was not a bind error: " + bind.message);
     check(initCount === 0 && disposeCount === 0, "failed bind touched lifecycle");
 
     server = app.serve(options);
@@ -329,6 +332,7 @@ try {
     check(res.status === 200, "retry /work did not return 200");
     const slots = await res.json();
     check(slots.open === true, "service was not open after immediate retry");
+    check(initCount === 2 && disposeCount === 0, "retry lifecycle counts wrong");
     check(slots.primary === "primary" && slots.replica === "replica",
       "services were not keyed by primaryDb and replicaDb");
   } finally {
