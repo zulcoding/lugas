@@ -5,7 +5,11 @@
  * agrees with itself: one candidate version, manifests bound to it, support
  * claims backed by the compatibility matrix, source/attestation identity,
  * tarball digest, CHANGELOG status/dist-tag record, and explicit
- * pre- vs post-publication phase. It does NOT query the registry, move
+ * pre- vs post-publication phase. A draft candidate (exact CHANGELOG
+ * status "draft, candidate preparation only") is a supported PRE phase:
+ * all identity/digest checks still apply, and draft must explicitly state
+ * not qualified / not published with no dist-tag applied — a consistent
+ * draft is truthful, not qualified. It does NOT query the registry, move
  * dist-tags, or decide publication — recorded dist-tag state is the state
  * documented at publication time, not live registry state.
  *
@@ -367,16 +371,26 @@ export function checkEvidence(
   } else {
     c.finding("source-identity", `source commit copies disagree or malformed: ${sourceCopies.map(([l, v]) => `${l}=${String(v)}`).join(" ")}`);
   }
-  const attestationCopies: [string, unknown][] = [
-    ["release-evidence.attestationCommit", evidence?.attestationCommit],
-    ["RELEASE_PACKET Attestation Commit", grab(packet, /Attestation Commit:\*\*\s*`([^`]+)`/)],
-    ["packet README Attestation commit", grab(packetReadme, /Attestation commit \| `([^`]+)`/)],
-    ["CHECKLIST Attestation Commit", grab(checklist, /Attestation Commit \| `([^`]+)`/)],
-  ];
+  // Draft evidence variant (perf gate inconclusive, no executed record):
+  // the second identity is a verification commit, never an attestation.
+  const isDraftEvidence = evidence?.format === "lugas-release-evidence-draft-v1";
+  const attestationCopies: [string, unknown][] = isDraftEvidence
+    ? [
+        ["release-evidence.verificationCommit", evidence?.verificationCommit],
+        ["RELEASE_PACKET Verification Commit", grab(packet, /Verification Commit:\*\*\s*`([^`]+)`/)],
+        ["packet README Verification commit", grab(packetReadme, /Verification commit \| `([^`]+)`/)],
+        ["CHECKLIST Verification Commit", grab(checklist, /Verification Commit \| `([^`]+)`/)],
+      ]
+    : [
+        ["release-evidence.attestationCommit", evidence?.attestationCommit],
+        ["RELEASE_PACKET Attestation Commit", grab(packet, /Attestation Commit:\*\*\s*`([^`]+)`/)],
+        ["packet README Attestation commit", grab(packetReadme, /Attestation commit \| `([^`]+)`/)],
+        ["CHECKLIST Attestation Commit", grab(checklist, /Attestation Commit \| `([^`]+)`/)],
+      ];
   const attestationValues = new Set(attestationCopies.map(([, v]) => String(v)));
   const attestation = attestationCopies[0]![1];
   if (attestationValues.size === 1 && typeof attestation === "string" && FULL_SHA.test(attestation)) {
-    c.ok("source-identity", `attestationCommit=${attestation} (${attestationCopies.length} copies agree)`);
+    c.ok("source-identity", `${isDraftEvidence ? "verificationCommit" : "attestationCommit"}=${attestation} (${attestationCopies.length} copies agree)`);
   } else {
     c.finding("source-identity", `attestation copies disagree or malformed: ${attestationCopies.map(([l, v]) => `${l}=${String(v)}`).join(" ")}`);
   }
@@ -448,12 +462,23 @@ export function checkEvidence(
   else c.ok("changelog", `[Unreleased] present (${unreleased[0]!.trim().split("\n").length} lines; may be empty)`);
   const candidateSections = sections.filter((s) => s.startsWith(`[${candidate}]`));
   let changelogPhase: "POST" | "PRE" | undefined;
+  let changelogStatus: string | undefined;
   if (candidateSections.length !== 1) {
     c.finding("changelog", `expected exactly one [${candidate}] section, found ${candidateSections.length}`);
   } else {
     const section = candidateSections[0]!;
-    const header = section.split("\n")[0]!;
-    const status = header.match(/—\s*(\w+)/)?.[1]?.toLowerCase();
+    const header = section.split("\n")[0]!.trim();
+    // Draft is an exact status, not a substring: only the full
+    // "draft, candidate preparation only" header is recognized; any other
+    // draft wording is an unrecognized status and fails closed.
+    const statusWord = header.match(/—\s*(\w+)/)?.[1]?.toLowerCase();
+    const status =
+      header === `[${candidate}] — draft, candidate preparation only`
+        ? "draft"
+        : statusWord === "draft"
+          ? undefined // reworded/suffixed draft: unrecognized, never a fallback
+          : statusWord;
+    changelogStatus = status;
     const bullets = section.split("\n").filter((l) => /^\s*- \S/.test(l));
     if (bullets.length === 0) {
       c.finding("changelog", `[${candidate}] section records no changes — candidate fixes must be listed`);
@@ -469,7 +494,7 @@ export function checkEvidence(
         }
       }
     }
-    if (status === undefined || !["published", "attested", "superseded"].includes(status)) {
+    if (status === undefined || !["published", "attested", "superseded", "draft"].includes(status)) {
       c.finding("changelog", `[${candidate}] header status is missing or unrecognized: ${header}`);
     } else if (status === "published") {
       changelogPhase = "POST";
@@ -493,6 +518,72 @@ export function checkEvidence(
         c.finding("dist-tag", `latest recorded as ${candidate} without an explicit promotion statement`);
       } else {
         c.ok("dist-tag", `recorded at publication: latest -> ${latest} (documented state, not live registry)`);
+      }
+    } else if (status === "draft") {
+      // Draft candidate: identity/digest checks above already applied.
+      // Draft must be explicit and must not claim qualification,
+      // publication, or an applied dist-tag anywhere canonical.
+      changelogPhase = "PRE";
+      const stripNegated = (doc: string) =>
+        doc.replace(/not (?:yet )?qualified/gi, "").replace(/\bunqualified\b/gi, "");
+      const claims: [string, boolean][] = [
+        ["CHANGELOG states not published", /not published/i.test(section)],
+        ["CHANGELOG states not qualified/attested", /not (?:qualified|attested)/i.test(section)],
+        ["RELEASE_PACKET states draft", /\bdraft\b/i.test(packet)],
+        ["CHECKLIST states draft", /\bdraft\b/i.test(checklist)],
+        ["packet README states draft", /\bdraft\b/i.test(packetReadme)],
+      ];
+      for (const [label, present] of claims) {
+        if (present) c.ok("changelog", `[${candidate}] draft: ${label}`);
+        else c.finding("changelog", `[${candidate}] draft but ${label} is missing — draft status must be explicit`);
+      }
+      const candidateRe = candidate.replaceAll(".", "\\.");
+      if (
+        /\bPublished \d{4}-/.test(section) ||
+        new RegExp(`beta\\s*->\\s*\`?${candidateRe}`).test(section) ||
+        section.split(/(?<=[.!])\s+/).some((sentence) => /`beta`\s+dist-tag/.test(sentence) && new RegExp(`(?<![0-9A-Za-z.-])v?${candidateRe}(?![0-9A-Za-z.-])`).test(sentence))
+      ) {
+        c.finding("changelog", `[${candidate}] draft contradicts a published/dist-tag record in the section`);
+      }
+      for (const [label, doc] of [["CHANGELOG section", section], ["RELEASE_PACKET.md", packet], ["CHECKLIST.md", checklist], ["packet README", packetReadme]] as const) {
+        if (/\bqualified\b/i.test(stripNegated(doc))) {
+          c.finding("changelog", `[${candidate}] draft but ${label} claims qualified — draft is not qualified`);
+        }
+      }
+      if (provenance?.publishedToRegistry !== false) {
+        c.finding("changelog", `[${candidate}] draft requires provenance.publishedToRegistry=false`);
+      }
+      // Evidence disposition must match draft: either an executed v2
+      // record whose alerts make qualification inconclusive (stated in
+      // the packet), or the explicit draft variant. A zero-alert executed
+      // record qualifies — promote the status instead of staying draft.
+      if (isDraftEvidence) {
+        const perfGate = evidence?.perfGate as { status?: unknown; reason?: unknown; attemptRecord?: unknown } | undefined;
+        if (evidence?.status !== "draft" || perfGate?.status !== "inconclusive" ||
+            typeof perfGate.reason !== "string" || perfGate.reason.length === 0 ||
+            typeof perfGate.attemptRecord !== "string" || perfGate.attemptRecord.length === 0) {
+          c.finding("changelog", "draft evidence must record status=draft, perfGate.status=inconclusive, reason, and attemptRecord");
+        } else if (evidence?.attestationCommit !== undefined || evidence?.blockingFailures !== undefined || evidence?.alerts !== undefined) {
+          c.finding("changelog", "draft evidence must not carry attestationCommit or success counters — inconclusive is not executed");
+        } else {
+          c.ok("changelog", `[${candidate}] draft evidence inconclusive: ${perfGate.reason}`);
+        }
+      } else if (evidence?.format !== "lugas-release-evidence-v2") {
+        c.finding("changelog", `release evidence format ${String(evidence?.format)} is neither executed v2 nor draft v1`);
+      } else if (evidence?.blockingFailures !== 0 || typeof evidence?.alerts !== "number") {
+        c.finding("changelog", "draft executed evidence must record blockingFailures=0 and numeric alerts");
+      } else if (evidence.alerts === 0) {
+        c.finding("changelog", `[${candidate}] draft but executed evidence has 0 alerts — promote status to attested or record the blocker`);
+      } else if (!/inconclusive/i.test(packet)) {
+        c.finding("changelog", `[${candidate}] draft evidence has ${evidence.alerts} alert(s) but RELEASE_PACKET does not state inconclusive`);
+      } else {
+        c.ok("changelog", `[${candidate}] draft: executed evidence ${evidence.alerts} alert(s), qualification inconclusive, not qualified`);
+      }
+      if (tarballDigest !== undefined) {
+        const mentioned = [...section.matchAll(/\b[0-9a-f]{64}\b/g)].map((m) => m[0]);
+        if (mentioned.length > 0 && !mentioned.includes(tarballDigest)) {
+          c.finding("changelog", `[${candidate}] section cites a sha256 that is not the tarball digest`);
+        }
       }
     } else if (/\bPublished\b[^\n]*\bdist-tag\b/.test(section) || /\bPublished \d{4}-/.test(section)) {
       c.finding("changelog", `[${candidate}] header status=${status} contradicts a published record in the section`);
@@ -539,6 +630,13 @@ export function checkEvidence(
     c.finding("phase", "provenance claims POST but packet still carries pre-publication labels");
   } else {
     c.ok("phase", "provenance, packet, and CHANGELOG all POST");
+  }
+
+  if (isDraftEvidence && changelogStatus !== "draft") {
+    c.finding("changelog", "draft/inconclusive evidence is only valid under the exact draft candidate status");
+  }
+  if (!isDraftEvidence && evidence !== undefined && evidence.format !== "lugas-release-evidence-v2") {
+    c.finding("changelog", `release evidence format ${String(evidence.format)} is not lugas-release-evidence-v2`);
   }
 
   // 7. Evidence docs: present, and no unverified registry claim for a

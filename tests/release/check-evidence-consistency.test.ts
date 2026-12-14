@@ -79,7 +79,9 @@ function makeFiles(): Map<string, Uint8Array> {
     packageVersion: CANDIDATE, sourceCommit: SOURCE, gitTreeHash: TREE, publishedToRegistry: false,
   }));
   put(`${PACKET}/release-evidence.json`, JSON.stringify({
+    format: "lugas-release-evidence-v2",
     packageSourceCommit: SOURCE, attestationCommit: ATTESTATION, tarballSha256: digest,
+    blockingFailures: 0, alerts: 0,
   }));
   put(`${PACKET}/package-rehearsal.json`, JSON.stringify({
     packageSourceCommit: SOURCE, tarballSha256: digest,
@@ -107,6 +109,49 @@ function refreshSums(files: Map<string, Uint8Array>): void {
     `${PACKET}/SHA256SUMS`,
     enc.encode(names.map((n) => `${sha256(files.get(`${PACKET}/${n}`)!)}  ${n}`).join("\n") + "\n"),
   );
+}
+
+
+/** Consistent draft candidate: beta.9-style draft status, executed evidence
+ * with alerts (qualification inconclusive), draft wording everywhere. */
+function makeDraftFiles(): Map<string, Uint8Array> {
+  const files = makeFiles();
+  const digest = sha256(makeTarball(CANDIDATE));
+  const set = (path: string, content: string) => files.set(path, enc.encode(content));
+  set(
+    "CHANGELOG.md",
+    `# Changelog\n\n## [Unreleased]\n\n## [${CANDIDATE}] — draft, candidate preparation only\n\nNot published, not qualified, and not attested. Benchmark inconclusive due to drift; no performance claim.\n\n- Documentation fix in this candidate.\n`,
+  );
+  set(
+    `${PACKET}/RELEASE_PACKET.md`,
+    `**Package Source Commit:** \`${SOURCE}\`\\\n**Attestation Commit:** \`${ATTESTATION}\` (\`2222222\`)\n**Candidate Status:** draft — not qualified, not published; performance qualification inconclusive on this host.\nPublication remains strictly gated on owner approval.\n- **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed.\n`,
+  );
+  set(
+    `${PACKET}/CHECKLIST.md`,
+    `# LugasJS v${CANDIDATE} Pre-Publication Checklist\nDraft candidate — not qualified, not published.\n| Package Source Commit | \`${SOURCE}\` |\n| Attestation Commit | \`${ATTESTATION}\` |\n`,
+  );
+  set(
+    `${PACKET}/README.md`,
+    `# Draft beta artifact set — owner publication pending\nDraft candidate — not qualified, not published.\n| Package source | \`${SOURCE}\` |\n| Attestation commit | \`${ATTESTATION}\` |\n| Tarball SHA-256 | \`${digest}\` |\n**Status: DO NOT PUBLISH** without owner approval.\n`,
+  );
+  set(
+    `${PACKET}/release-evidence.json`,
+    JSON.stringify({
+      format: "lugas-release-evidence-v2",
+      packageSourceCommit: SOURCE, attestationCommit: ATTESTATION, tarballSha256: digest,
+      blockingFailures: 0, alerts: 3,
+    }),
+  );
+  refreshSums(files);
+  return files;
+}
+
+function mutateFiles(files: Map<string, Uint8Array>, path: string, from: string, to: string) {
+  const raw = new TextDecoder().decode(files.get(path)!);
+  if (!raw.includes(from)) throw new Error(`fixture drift: ${from} not in ${path}`);
+  files.set(path, enc.encode(raw.replace(from, to)));
+  if (path.startsWith(`${PACKET}/`) && path !== `${PACKET}/SHA256SUMS`) refreshSums(files);
+  return files;
 }
 
 const match: TreeProbe = { status: "match" };
@@ -304,4 +349,71 @@ describe("check-evidence-consistency", () => {
     const beta80 = mutate("CHANGELOG.md", "Published `0.1.0-beta.8`", "Published `0.1.0-beta.80`");
     expect(run(beta80).output).toContain("does not record beta");
   });
+  test("consistent draft candidate passes as PRE, explicitly not qualified", () => {
+    const r = run(makeDraftFiles());
+    expect(r.exitCode).toBe(0);
+    expect(r.output).toContain("draft: executed evidence 3 alert(s), qualification inconclusive, not qualified");
+    expect(r.output).toContain("packet snapshot PRE coexists with CHANGELOG PRE");
+  });
+
+  test("suffixed or reworded draft status is unrecognized, never a fallback", () => {
+    const suffixed = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
+      "draft, candidate preparation only", "draft, candidate preparation only, qualified");
+    expect(run(suffixed).output).toContain("header status is missing or unrecognized");
+    const bare = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
+      "draft, candidate preparation only", "draft");
+    expect(run(bare).exitCode).toBe(1);
+  });
+
+  test("draft claiming qualified, published, or dist-tag fails", () => {
+    const qualified = mutateFiles(makeDraftFiles(), `${PACKET}/RELEASE_PACKET.md`,
+      "not qualified, not published", "qualified, not published");
+    expect(run(qualified).output).toContain("claims qualified");
+    const published = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
+      "Not published, not qualified, and not attested.",
+      "Not published, not qualified, and not attested. Published 2026-12-14.");
+    expect(run(published).output).toContain("contradicts a published/dist-tag record");
+    const distTag = mutateFiles(makeDraftFiles(), "CHANGELOG.md",
+      "no performance claim.", "no performance claim. beta -> " + CANDIDATE + " applied.");
+    expect(run(distTag).exitCode).toBe(1);
+    const prov = mutateFiles(makeDraftFiles(), `${PACKET}/provenance.json`, "false", "true");
+    expect(run(prov).exitCode).toBe(1);
+  });
+
+  test("draft with zero-alert executed evidence must promote, not stay draft", () => {
+    const files = mutateFiles(makeDraftFiles(), `${PACKET}/release-evidence.json`, '"alerts":3', '"alerts":0');
+    expect(run(files).output).toContain("promote status to attested");
+  });
+
+  test("draft evidence variant passes only under draft with verification identity", () => {
+    const files = makeDraftFiles();
+    const digest = sha256(makeTarball(CANDIDATE));
+    const set = (path: string, content: string) => files.set(path, enc.encode(content));
+    for (const path of [`${PACKET}/RELEASE_PACKET.md`, `${PACKET}/CHECKLIST.md`, `${PACKET}/README.md`]) {
+      const raw = new TextDecoder().decode(files.get(path)!);
+      set(path, raw.replaceAll("Attestation Commit", "Verification Commit").replaceAll("Attestation commit", "Verification commit"));
+    }
+    set(`${PACKET}/release-evidence.json`, JSON.stringify({
+      format: "lugas-release-evidence-draft-v1", status: "draft",
+      packageSourceCommit: SOURCE, verificationCommit: ATTESTATION, tarballSha256: digest,
+      perfGate: { status: "inconclusive", reason: "host drift", attemptRecord: "docs/reports/issues/451-S6.md" },
+    }));
+    refreshSums(files);
+    expect(run(files).exitCode).toBe(0);
+    // Same variant under a published heading is invalid.
+    const published = mutateFiles(files, "CHANGELOG.md",
+      "draft, candidate preparation only", "published 2026-12-13");
+    expect(run(published).output).toContain("only valid under the exact draft");
+    // Success counters in the variant are invented evidence.
+    const counters = makeDraftFiles();
+    counters.set(`${PACKET}/release-evidence.json`, enc.encode(JSON.stringify({
+      format: "lugas-release-evidence-draft-v1", status: "draft",
+      packageSourceCommit: SOURCE, verificationCommit: ATTESTATION, tarballSha256: digest,
+      perfGate: { status: "inconclusive", reason: "host drift", attemptRecord: "x" },
+      blockingFailures: 0, alerts: 0,
+    })));
+    refreshSums(counters);
+    expect(run(counters).exitCode).toBe(1);
+  });
+
 });

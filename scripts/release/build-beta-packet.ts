@@ -120,8 +120,26 @@ function main() {
     process.exit(1);
   }
   if (evidence === undefined) process.exit(1);
+  if (evidence.format === "lugas-release-evidence-draft-v1") {
+    fail(
+      "draft/inconclusive release evidence is not qualified — the packet builder requires an executed " +
+      "zero-failure, zero-alert gate record on a baseline-compatible host; draft status must be promoted " +
+      "to attested in CHANGELOG.md only with that record",
+    );
+  }
   if (evidence.format !== "lugas-release-evidence-v2") {
     fail(`release evidence format mismatch: ${evidence.format} (expected lugas-release-evidence-v2)`);
+  }
+  // A draft candidate is explicitly not qualified: assembling an attested
+  // packet under a draft CHANGELOG status would contradict the recorded
+  // status (the evidence checker fails that state). Promote the status
+  // only together with the qualifying evidence.
+  const changelog = readFileSync(resolve(ROOT, "CHANGELOG.md"), "utf8");
+  if (changelog.includes(`## [${BETA_VERSION}] — draft, candidate preparation only`)) {
+    fail(
+      `CHANGELOG candidate status is draft (not qualified) — packet assembly requires promoting ` +
+      `[${BETA_VERSION}] to attested together with zero-failure, zero-alert executed evidence`,
+    );
   }
   if (evidence.packageSourceCommit !== PACKAGE_SOURCE_SHA) {
     fail(`release evidence bound to package source ${evidence.packageSourceCommit ?? "?"} ≠ required ${PACKAGE_SOURCE_SHA}`);
