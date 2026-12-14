@@ -25,7 +25,7 @@ export const CONSUMER_TEST_FILES = [
   "tests/package/client-export/client-export.test.ts",
   // README tarball consumer compile fixtures (2 subprocess tests)
   "tests/package/consumer-types/consumer-types.test.ts",
-  // M6R1-006 beta package consumers (6 subprocess tests)
+  // M6R1-006 beta package consumers (7 subprocess tests)
   "tests/release/package-consumers/consumers.test.ts",
 ] as const;
 

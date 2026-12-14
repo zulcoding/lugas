@@ -222,4 +222,209 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
       rmSync(stagedLocal.stage, { recursive: true, force: true });
     }
   });
+
+  test("CA-22 regressions hold in the installed tarball", async () => {
+    const staged = await stageTarball();
+    if (!staged) throw new Error("stage failed");
+    const { stage, tgzPath } = staged;
+    try {
+      const dir = installConsumer(stage, "t-ca22", tgzPath);
+      writeFileSync(
+        join(dir, "probe.ts"),
+        `import { defineApp, route, service } from "lugas";
+
+const resolved = Bun.resolveSync("lugas", process.cwd());
+if (!resolved.endsWith("/node_modules/lugas/dist/index.js")) {
+  throw new Error("probe must run installed dist, resolved: " + resolved);
+}
+
+function check(ok: boolean, message: string) {
+  if (!ok) throw new Error(message);
+}
+
+function thrown(fn: () => unknown, label: string): Error & { code?: string } {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw error;
+  }
+  throw new Error(label + ": expected an error");
+}
+
+const options = { port: 0, development: false };
+const get = (server: { url: URL }, path: string) =>
+  fetch(server.url.origin + path, { signal: AbortSignal.timeout(5_000) });
+
+async function status(server: { url: URL }, path: string) {
+  const res = await get(server, path);
+  await res.text();
+  return res.status;
+}
+
+const watchdog = setTimeout(() => {
+  console.error("CA-22 installed probe timed out");
+  process.exit(1);
+}, 20_000);
+
+try {
+  // Validation and bind failures must not touch lifecycle; retry also checks slot keying.
+  let initCount = 0;
+  let disposeCount = 0;
+  const primary = { id: "primary", open: false };
+  const app = defineApp({
+    bodyBudget: 1_000,
+    services: {
+      primaryDb: service({
+        name: "postgres",
+        value: primary,
+        init: () => { initCount++; primary.open = true; },
+        dispose: () => { disposeCount++; primary.open = false; },
+      }),
+      replicaDb: service({
+        name: "postgres",
+        value: { id: "replica" },
+        init: () => { initCount++; },
+        dispose: () => { disposeCount++; },
+      }),
+    },
+    routes: {
+      "/work": {
+        GET: route({
+          handler: (ctx) => {
+            const slots = ctx.services as {
+              primaryDb?: { id: string; open: boolean };
+              replicaDb?: { id: string };
+            };
+            return Response.json({
+              open: slots.primaryDb?.open,
+              primary: slots.primaryDb?.id,
+              replica: slots.replicaDb?.id,
+            });
+          },
+        }),
+      },
+    },
+  });
+  // No development:false here: Bun treats it as reusePort cluster mode,
+  // which would let the app bind the same port instead of failing.
+  const blocker = Bun.serve({ port: 0, fetch: () => new Response("occupied") });
+  let server: ReturnType<typeof app.serve> | undefined;
+  try {
+    const body = thrown(() => {
+      server = app.serve({ ...options, maxRequestBodySize: 10 });
+    }, "body ceiling");
+    check(body.code === "LUGAS_BODY_003" ||
+      (body.code === undefined && /\bLUGAS_BODY_003\b/.test(body.message)),
+      "wrong body ceiling diagnostic: " + body.message);
+    check(initCount === 0, "invalid body ceiling ran init");
+
+    const bind = thrown(() => {
+      server = app.serve({ ...options, port: blocker.port! });
+    }, "occupied port");
+    check(/EADDRINUSE|in use/i.test(bind.message) && bind.message.includes(String(blocker.port)),
+      "occupied-port failure was not a bind error: " + bind.message);
+    check(initCount === 0 && disposeCount === 0, "failed bind touched lifecycle");
+
+    server = app.serve(options);
+    await server.lugasLifecycle.ready;
+    const res = await get(server, "/work");
+    check(res.status === 200, "retry /work did not return 200");
+    const slots = await res.json();
+    check(slots.open === true, "service was not open after immediate retry");
+    check(initCount === 2 && disposeCount === 0, "retry lifecycle counts wrong");
+    check(slots.primary === "primary" && slots.replica === "replica",
+      "services were not keyed by primaryDb and replicaDb");
+  } finally {
+    blocker.stop(true);
+    await server?.lugasLifecycle.shutdown("test");
+  }
+
+  let initCalls = 0;
+  let workCalls = 0;
+  const firstInit = Promise.withResolvers<void>();
+  const secondInit = Promise.withResolvers<void>();
+  const routes = {
+    "/work": {
+      GET: route({ handler: () => { workCalls++; return new Response("work"); } }),
+    },
+  };
+  const gated = defineApp({
+    health: true,
+    routes,
+    services: {
+      db: service({
+        name: "db",
+        value: {},
+        init: () => (++initCalls === 1 ? firstInit.promise : secondInit.promise),
+      }),
+    },
+  });
+
+  const first = gated.serve(options);
+  try {
+    let workSettled = false;
+    const work = status(first, "/work").finally(() => { workSettled = true; });
+    void work.catch(() => {}); // Observed below; polling must not leave an unhandled rejection.
+    const deadline = Date.now() + 5_000;
+    while (first.pendingRequests === 0 && !workSettled && Date.now() < deadline) {
+      await Bun.sleep(1);
+    }
+    check(first.pendingRequests > 0 && !workSettled && workCalls === 0,
+      "/work was not held in flight during init");
+    check((await status(first, "/ready")) === 503, "/ready did not return 503 during init");
+    check(!workSettled && workCalls === 0, "/work escaped the gate before init resolved");
+
+    firstInit.resolve();
+    await first.lugasLifecycle.ready;
+    check((await work) === 200 && workCalls === 1, "held /work did not complete after init");
+    check((await status(first, "/ready")) === 200, "/ready did not recover after init");
+
+    const second = gated.serve(options);
+    try {
+      check((await status(second, "/ready")) === 200, "second serve reset readiness");
+      check((await status(second, "/work")) === 200 && workCalls === 2,
+        "second serve re-gated /work");
+      check(initCalls === 2, "second serve did not exercise a second init");
+    } finally {
+      secondInit.resolve();
+      await second.lugasLifecycle.shutdown("test");
+    }
+  } finally {
+    firstInit.resolve();
+    await first.lugasLifecycle.shutdown("test");
+  }
+
+  check(thrown(() => defineApp({
+    openapi: { document: { title: "t", version: "1" } },
+    health: { livenessPath: "/openapi.json", readinessPath: "/ready" },
+    routes,
+  }), "OpenAPI/health collision").code === "LUGAS_OPENAPI_002", "wrong OpenAPI collision code");
+
+  check(thrown(() => defineApp({
+    health: { livenessPath: "/work", readinessPath: "/ready" },
+    routes,
+  }), "health/user route collision").code === "LUGAS_HEALTH_002", "wrong health collision code");
+} finally {
+  clearTimeout(watchdog);
+}
+
+console.log("CA22-ARTIFACT-OK");`,
+      );
+      const proc = Bun.spawnSync([process.execPath, "--conditions=lugas-dist", "run", "probe.ts"], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const stdout = new TextDecoder().decode(proc.stdout).trim();
+      if (proc.exitCode !== 0 || !stdout.split(/\r?\n/).includes("CA22-ARTIFACT-OK")) {
+        const stderr = new TextDecoder().decode(proc.stderr);
+        throw new Error(
+          `CA-22 installed probe failed (exit ${proc.exitCode})\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        );
+      }
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  });
 });
