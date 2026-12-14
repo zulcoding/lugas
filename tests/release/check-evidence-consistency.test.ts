@@ -296,7 +296,7 @@ describe("check-evidence-consistency", () => {
   test("duplicate internal manifest and beta.80 dist-tag record fail", () => {
     const files = makeFiles();
     const dup = Bun.gzipSync(
-      Uint8Array.from([...Bun.gunzipSync(makeTarball(CANDIDATE)), ...Bun.gunzipSync(makeTarball("0.1.0-beta.7"))]),
+      Uint8Array.from([...Bun.gunzipSync(makeTarball(CANDIDATE) as Uint8Array<ArrayBuffer>), ...Bun.gunzipSync(makeTarball("0.1.0-beta.7") as Uint8Array<ArrayBuffer>)]),
     );
     files.set(`${PACKET}/lugas-${CANDIDATE}.tgz`, dup);
     refreshSums(files);
