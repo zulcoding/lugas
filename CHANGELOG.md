@@ -4,6 +4,12 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ## [Unreleased]
 
+### Changed
+
+- Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
+  budget. Set a route `budget` or app `bodyBudget` for larger uploads, within
+  the Bun transport ceiling. Routes without a declared body are unchanged.
+
 ## [0.1.0-beta.9] — draft, candidate preparation only
 
 **Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`
