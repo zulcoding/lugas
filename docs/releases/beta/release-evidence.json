@@ -3,14 +3,14 @@
   "status": "draft",
   "packageName": "lugas",
   "packageVersion": "0.1.0-beta.9",
-  "packageSourceCommit": "79feaea0970d027f325de45e309ca2fdbca80c3a",
-  "verificationCommit": "32dd5fc72241de45bd3e4c8c31ab5b167dfdb5e5",
-  "tarballSha256": "a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843",
-  "recordedAt": "2026-12-14T14:19:44Z",
+  "packageSourceCommit": "a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e",
+  "verificationCommit": "a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e",
+  "tarballSha256": "0b7d22feb7e3eb8704aed56232f61fc5f1c67aa2efe2f68184eed261db7fbdf3",
+  "recordedAt": "2026-12-18T09:00:00Z",
   "perfGate": {
     "status": "inconclusive",
-    "reason": "host conditions prevented reliable qualification: loaded shared host on 4 vCPU (benchmark window load average 5.54/8.69/7.94 before the plain benchmark; performance-gate window 21.05/12.21/9.22 before the gate and 22.38/13.68/9.85 after; the evidence-recorded loadAverageAfter 3.06/7.58/7.60 has timestamp unavailable and temporal relationship unverified, and the full-verify window is recorded separately in the attempt record; raw Bun comparator also ~1.4k rps) and cpuModel differs from baseline; measurements void for qualification, no performance claim; functional regressions remain unconfirmed pending a clean rerun",
-    "attemptRecord": "docs/reports/issues/451-S6-beta9-qualification.md",
+    "reason": "host conditions prevented reliable qualification: shared VM cpuModel AMD EPYC 9D25 differs from baseline AMD EPYC; Bun 1.4.0 benchmarks at package source a5ab1b4 (upstream main e5f72e2 merged, src identical to upstream) gave plain-static 40818, plain-json 31213, validated-post 6297 rps with raw Bun 29459/33633/21368, typecheck 12453ms; release gate exit 1, 2 blocking failures, 5 alerts; measurements void for qualification, no performance claim; functional consumer matrix clean (16/16) and rehearsal 34/34, perf qualification pending baseline-compatible quiet host",
+    "attemptRecord": "docs/reports/issues/451-beta9-repackage-2026-12-18.md",
     "attempt": {
       "bunVersion": "1.4.0",
       "platform": "linux",
@@ -18,28 +18,28 @@
       "cpuModel": "AMD EPYC 9D25 126-Core Processor",
       "baselineCpuModel": "AMD EPYC",
       "loadAverageBefore": [
-        5.54,
-        8.69,
-        7.94
+        2.65,
+        2.46,
+        2.1
       ],
-      "loadAverageBeforeWindow": "benchmark window, before the plain benchmark (S6 report)",
+      "loadAverageBeforeWindow": "benchmark window 2026-12-18 repackage attempt",
       "loadAverageAfter": [
-        3.06,
-        7.58,
-        7.6
+        2.93,
+        2.51,
+        2.08
       ],
-      "loadAverageAfterWindow": "evidence-recorded attempt window; timestamp unavailable, temporal relationship unverified relative to the performance-gate window (21.05/12.21/9.22 before the gate, 22.38/13.68/9.85 after, per S6 report) and the full-verify window (20.31/14.35/10.25 before, 34.36/21.42/16.91 after, per S6 report); retained as recorded, not reconciled without raw evidence",
-      "plainStaticRps": 1468,
-      "plainJsonRps": 747,
-      "validatedPostRps": 344,
-      "rawBunPlainStaticRps": 1445,
-      "rawBunPlainJsonRps": 979,
-      "rawBunValidatedPostRps": 406,
-      "typecheckMs": 40418,
+      "loadAverageAfterWindow": "perf-gate window 2026-12-18 repackage attempt",
+      "plainStaticRps": 40818,
+      "plainJsonRps": 31213,
+      "validatedPostRps": 6297,
+      "rawBunPlainStaticRps": 29459,
+      "rawBunPlainJsonRps": 33633,
+      "rawBunValidatedPostRps": 21368,
+      "typecheckMs": 12453,
       "clientBundleBytes": 16589,
       "gateExitCode": 1,
-      "blockingFailures": 4,
-      "alerts": 3
+      "blockingFailures": 2,
+      "alerts": 5
     }
   },
   "note": "DRAFT candidate only \u2014 not qualified, not attested, not published; no dist-tag applied. Qualification requires an executed zero-failure, zero-alert release gate on a baseline-compatible quiet host, then packet assembly and owner publication."

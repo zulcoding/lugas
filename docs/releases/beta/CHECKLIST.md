@@ -4,10 +4,10 @@
 
 | Field | Value |
 |---|---|
-| Package Source Commit | `79feaea0970d027f325de45e309ca2fdbca80c3a` (tag must point here, after qualification) |
-| Verification Commit | `32dd5fc72241de45bd3e4c8c31ab5b167dfdb5e5` (S6 checker + gate attempt checkout) |
+| Package Source Commit | `a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e` (tag must point here, after qualification) |
+| Verification Commit | `a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e` (repackage checker + gate attempt checkout) |
 | Target Package | `lugas@0.1.0-beta.9` |
-| Tarball SHA-256 | `a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843` |
+| Tarball SHA-256 | `0b7d22feb7e3eb8704aed56232f61fc5f1c67aa2efe2f68184eed261db7fbdf3` |
 | Registry Target | `https://registry.npmjs.org/` with tag `beta` |
 
 ---
@@ -21,7 +21,7 @@
 
 ## Not Yet Satisfied (qualification blockers)
 
-- [ ] **Performance Gate:** host conditions prevented reliable qualification in the S6 attempt (loaded shared host; gate exit 1, 4 blocking failures, 3 cpuModel alerts; raw Bun comparator collapsed equally). Functional regressions remain unconfirmed pending a clean rerun. Requires a zero-failure, zero-alert executed gate on a baseline-compatible quiet host with Bun 1.4.0. No performance claim until then.
+- [ ] **Performance Gate:** host conditions prevented reliable qualification in the 2026-12-18 repackage attempt (cpuModel mismatch; gate exit 1, 2 blocking failures, 5 alerts). Functional evidence clean (rehearsal 34/34, consumers 16/16, exact-tarball Bun 1.4.0/1.4.4). Requires a zero-failure, zero-alert executed gate on a baseline-compatible quiet host with Bun 1.4.0. No performance claim until then.
 - [ ] **Packet Builder:** strict builder blocked by design while status is draft / evidence inconclusive. Must go green only with qualifying executed evidence and CHANGELOG status promoted to attested.
 - [ ] **Compatibility Matrix:** CI `.github/workflows/compatibility.yml` green across all 6 OS/Bun cells on the artifact commit (owner re-verifies at publication).
 - [ ] **No Open P0/P1:** issue tracker free of open P0/P1 defects at publication time.
@@ -65,7 +65,7 @@ npm view lugas versions --json --registry="$REGISTRY" |
 # Reaching here: authenticated + registry reachable + candidate version absent.
 
 # 1. Pin the reviewed source BEFORE the irreversible registry action
-git tag -a "v0.1.0-beta.9" "79feaea0970d027f325de45e309ca2fdbca80c3a" -m "LugasJS v0.1.0-beta.9 release candidate"
+git tag -a "v0.1.0-beta.9" "a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e" -m "LugasJS v0.1.0-beta.9 release candidate"
 git push origin "v0.1.0-beta.9"
 
 # 2. Publish the exact tarball preserved in this packet
@@ -99,7 +99,7 @@ gh release create "v0.1.0-beta.9" \
 #    dist-tags separately.
 cd "$(mktemp -d)"
 npm pack "lugas@0.1.0-beta.9" --registry="$REGISTRY"
-echo "a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843  lugas-0.1.0-beta.9.tgz" | sha256sum --check -
+echo "0b7d22feb7e3eb8704aed56232f61fc5f1c67aa2efe2f68184eed261db7fbdf3  lugas-0.1.0-beta.9.tgz" | sha256sum --check -
 bun init -y >/dev/null 2>&1
 bun add "lugas@0.1.0-beta.9" --registry="$REGISTRY"
 bun -e 'const l = require("lugas"); if (typeof l.defineApp !== "function") process.exit(1); console.log("root export OK");'

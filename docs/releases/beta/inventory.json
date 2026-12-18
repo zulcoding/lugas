@@ -2,7 +2,7 @@
   "format": "lugas-package-inventory-v0",
   "packageName": "lugas",
   "version": "0.1.0-beta.9",
-  "tarballEntries": 222,
+  "tarballEntries": 225,
   "files": [
     "AGENTS.md",
     "LICENSE",
@@ -45,6 +45,8 @@
     "dist/core/guard.js",
     "dist/core/module.d.ts",
     "dist/core/module.js",
+    "dist/core/origin-guard.d.ts",
+    "dist/core/origin-guard.js",
     "dist/core/rate-limit.d.ts",
     "dist/core/rate-limit.js",
     "dist/core/response.d.ts",
@@ -179,6 +181,7 @@
     "src/core/form.ts",
     "src/core/guard.ts",
     "src/core/module.ts",
+    "src/core/origin-guard.ts",
     "src/core/rate-limit.ts",
     "src/core/response.ts",
     "src/core/route.ts",
@@ -231,11 +234,11 @@
     {
       "path": "build/lugas-client.esm.js",
       "bytes": 16323,
-      "sha256": "55d7099b42077f2d4c2b1e21e46ce9d42de4b2256ede8bab8f68357a97e7033e",
+      "sha256": "d4a9af70b3304616932a7361b3a3ade2d2269fb6239be2651f24ff85338df59c",
       "entrypoint": "src/client/index.ts",
       "target": "browser",
       "format": "esm"
     }
   ],
-  "generatedAt": "2026-12-14T14:01:54.086Z"
+  "generatedAt": "2026-12-18T08:54:50.460Z"
 }
