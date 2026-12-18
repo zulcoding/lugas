@@ -1,7 +1,7 @@
 ---
 type: Owner Decision Record
 title: 'ODR-0022: beta.9 Perf Rebaseline Attempt on Shared AMD EPYC 9D25 Host — Floors Retained, Not Qualified'
-status: accepted
+status: accepted (scope: floors-retained/HOLD decision only)
 tags:
 - owner-decision
 - release
@@ -20,9 +20,13 @@ This is not approval of new floors or of publication.
 
 Beta.9 repackage (package source `a5ab1b4`, upstream `e5f72e2`) is
 functionally clean (consumer 16/16, evidence 39/39) but perf gate
-`--release` exits 1 on this shared VM: cpuModel `AMD EPYC 9D25` ≠ baseline
-v3 `AMD EPYC`, validated-post and typecheck blocking. The baseline host
-and Mia's host are unavailable; owner authorized rebaselining to this host.
+`--release` fails. The recorded invocation's 4 blocking diagnostics are
+3 stale archive bindings (archive commit ea47f7f != package source
+a5ab1b4 for plain-static/plain-json/validated-post) plus typecheck
+9,272 ms > 2,500 ms; cpuModel `AMD EPYC 9D25` != baseline v3 `AMD EPYC`
+and static/validated medians also miss floors. Moving hosts alone does
+not clear stale archive bindings. Baseline/Mia hosts unavailable;
+reported approval was to attempt rebaselining on this host only.
 
 ## Measurement (2026-12-18, Bun 1.4.4, load 1.65–2.85, 2 rounds × 5 runs)
 

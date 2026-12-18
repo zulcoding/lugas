@@ -1,6 +1,6 @@
 # 451 — beta.9 perf rebaseline attempt (2026-12-18)
 
-Owner sign: Rizky, 2026-12-18 16:16 WIB. Record: ODR-0022
+Reported approval to attempt: Rizky, 2026-12-18 16:16 WIB (no approval of new floors or publication). Record: ODR-0022
 (`docs/owner-decisions/beta9-perf-rebaseline-9d25.md`).
 
 - Host: shared VM, `AMD EPYC 9D25`, 4 vCPU visible / 1.5 CPU shared,
