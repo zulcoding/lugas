@@ -1,7 +1,7 @@
 ---
 type: Owner Decision Record
 title: 'ODR-0022: beta.9 Perf Rebaseline Attempt on Shared AMD EPYC 9D25 Host — Floors Retained, Not Qualified'
-status: accepted (scope: floors-retained/HOLD decision only)
+status: accepted
 tags:
 - owner-decision
 - release
@@ -14,12 +14,15 @@ tags:
 Owner: Rizky. Reported approval to attempt rebaseline 2026-12-18 16:16 WIB
 (choice: "Fallback: rebaseline perf gate ke host sekarang, owner sign",
 recorded in the owner thread; not independently verifiable from this repo).
-This is not approval of new floors or of publication.
+This is not approval of new floors or of publication. The accepted
+scope of this record is only the floors-retained/HOLD decision.
 
 ## Context
 
 Beta.9 repackage (package source `a5ab1b4`, upstream `e5f72e2`) is
-functionally clean (consumer 16/16, evidence 39/39) but perf gate
+functionally clean (consumer 16/16; evidence checker reported 39/39
+local full clone, CI shallow 38 pass + 1 inconclusive — see
+`docs/reports/issues/451-beta9-repackage-2026-12-18.md`, PR #14) but perf gate
 `--release` fails. The recorded invocation's 4 blocking diagnostics are
 3 stale archive bindings (archive commit ea47f7f != package source
 a5ab1b4 for plain-static/plain-json/validated-post) plus typecheck
