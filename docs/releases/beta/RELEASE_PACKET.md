@@ -50,7 +50,7 @@ The repackage attempt ran benchmarks at the package source with Bun 1.4.0 on the
 | Sampling window | Load average (1m / 5m / 15m) | Source |
 |---|---|---|
 | Benchmark window | 2.65 / 2.46 / 2.10 | repackage report; `release-evidence.json` `loadAverageBefore` |
-| Performance-gate window | 2.93 / 2.51 / 2.08 | repackage report |
+| Performance-gate window (pre-gate sample) | 2.93 / 2.51 / 2.08 | repackage report |
 
 Host conditions prevented reliable qualification (cpuModel mismatch; validated-post and typecheck far off budget on shared host), so measurements are void for qualification: **inconclusive, no performance claim**.
 

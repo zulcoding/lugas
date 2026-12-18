@@ -26,10 +26,10 @@
 | Clean consumer exact tarball, Bun 1.4.4 | same, all OK |
 | Benchmarks Bun 1.4.0 (plain/validated/client-types) | static 40,818 (raw 29,459), json 31,213 (raw 33,633), validated 6,297 (raw 21,368), typecheck 12,453 ms, client bundle 16,589 B |
 | `check-performance-budget.ts --release` | exit 1, 2 blocking (validated-post < 15,000 floor; typecheck > 2,500 ms), 5 alerts (cpuModel `AMD EPYC 9D25` ≠ baseline `AMD EPYC`, below target/alert floors) |
-| `build-beta-packet.ts --package-source-sha a5ab1b4…` | exit 1 fail-closed: draft/inconclusive evidence is not qualified |
-| `check-evidence-consistency.ts` (full clone) | rebound packet/evidence to `a5ab1b4` + new digest; see PR CI |
+| `build-beta-packet.ts --package-source-sha a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e` | exit 1 fail-closed: "draft/inconclusive release evidence is not qualified" |
+| `check-evidence-consistency.ts` (local full clone) | PASS 39/39 findings=0 inconclusive=0 after rebound to `a5ab1b4` + new digest. Exact-head PR CI checker is INCONCLUSIVE (shallow clone, source object unavailable, pass=38 inconclusive=1) — green Verify is not a full-clone checker pass |
 
-Host: shared VM, load ~2.65/2.46/2.10 benchmark window, RAM available
+Host: shared VM, load 2.65/2.46/2.10 benchmark window, 2.93/2.51/2.08 sampled in perf-gate window before the gate run (recorded as loadAverageAfter in evidence JSON; timing is pre-gate sample, not post-gate), RAM available
 ~1.5 GiB. Bun 1.4.4 first attempt also failed the gate (5 blocking: runtime
 ≠ baseline 1.4.0 + typecheck), recorded here, not used as evidence.
 
@@ -37,7 +37,7 @@ Host: shared VM, load ~2.65/2.46/2.10 benchmark window, RAM available
 
 - Repackage from upstream source: done, bound by provenance/rehearsal/evidence.
 - Consumer matrix clean: done (16/16 + exact-tarball 1.4.0/1.4.4).
-- Evidence checker full clone: rebound, must pass in PR.
+- Evidence checker: local full clone PASS 39/39; PR CI shallow INCONCLUSIVE (38 pass, 1 inconclusive), not claimed as full pass.
 - Perf gate 0/0 on baseline-compatible quiet host: **not met** — this host
   cannot qualify (cpuModel mismatch). Mia host is being asked by Rizky
   directly; rizevarza was RAM-blocked/safety-held.
