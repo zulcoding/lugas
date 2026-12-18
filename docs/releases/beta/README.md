@@ -2,16 +2,16 @@
 
 **Candidate status declaration:** `draft; not qualified; not attested; not published; no dist-tag applied`
 
-Host conditions prevented reliable qualification on the S6 attempt host
-(loaded shared host, cpuModel drift); functional regressions remain
-unconfirmed pending a clean rerun. See `RELEASE_PACKET.md` §4 and
-`docs/reports/issues/451-S6-beta9-qualification.md`.
+Repackaged 2026-12-18 from upstream main `e5f72e2` merged at `a5ab1b4`.
+Host conditions prevented reliable qualification (cpuModel drift, gate
+2 blocking / 5 alerts); functional evidence clean. See `RELEASE_PACKET.md`
+§4 and `docs/reports/issues/451-beta9-repackage-2026-12-18.md`.
 
 | Field | Value |
 |---|---|
-| Package source | `79feaea0970d027f325de45e309ca2fdbca80c3a` |
-| Verification commit | `32dd5fc72241de45bd3e4c8c31ab5b167dfdb5e5` |
-| Tarball SHA-256 | `a1a8c1a7f40ab774f304480c28e264d61c8aa8b9811bd68acf890022cc0e3843` |
+| Package source | `a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e` |
+| Verification commit | `a5ab1b4a69a13d893f6a2597e6c34b15a7b21a8e` |
+| Tarball SHA-256 | `0b7d22feb7e3eb8704aed56232f61fc5f1c67aa2efe2f68184eed261db7fbdf3` |
 
 **Status: DO NOT PUBLISH** without completing `CHECKLIST.md` — publication
 requires a qualifying zero-failure, zero-alert gate on a baseline-compatible
