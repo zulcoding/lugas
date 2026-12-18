@@ -11,8 +11,10 @@ tags:
 
 # ODR-0022: beta.9 Perf Rebaseline Attempt — Floors Retained
 
-Owner: Rizky. Signed 2026-12-18 16:16 WIB (choice: "Fallback: rebaseline
-perf gate ke host sekarang, owner sign").
+Owner: Rizky. Reported approval to attempt rebaseline 2026-12-18 16:16 WIB
+(choice: "Fallback: rebaseline perf gate ke host sekarang, owner sign",
+recorded in the owner thread; not independently verifiable from this repo).
+This is not approval of new floors or of publication.
 
 ## Context
 
@@ -30,16 +32,20 @@ and Mia's host are unavailable; owner authorized rebaselining to this host.
 | plain-json | 27,833 (27,467) | 26,676 (21,235) | 25,000 |
 | validated-post | 13,072 (24,969) | 11,822 (25,034) | 15,000 |
 
-Typecheck 9,272 ms vs 2,500 ms budget. Earlier Bun 1.4.0 run: static
-40,818 / json 31,213 / validated 6,297 / typecheck 12,453 ms. Drift
-between rounds and versions is large; Raw Bun anchor also moves
-(21k–32k), proving host contention, not a framework regression signal.
+Typecheck 9,272 ms vs 2,500 ms budget (3.71x budget). Earlier Bun 1.4.0
+run: static 40,818 / json 31,213 / validated 6,297 / typecheck 12,453 ms.
+Drift between rounds/versions is large and Raw Bun anchors move too
+(21k-32k), but validated-post raw was nearly flat (24,969 -> 25,034)
+while Lugas fell (13,072 -> 11,822): this evidence cannot distinguish
+host effects from a framework regression. HOLD stands; distinguishing
+requires same-host, same-Bun candidate/control reruns.
 
 ## Decision
 
-1. **Floors are NOT lowered.** A v4 baseline derived from this shared,
-   contended host would cut validated-post ~47% and typecheck ~73%,
-   destroying the gate's meaning. No silent or cosmetic rebaseline.
+1. **Floors are NOT lowered.** Validated medians sit 12.9%/21.2% below
+   the 15,000 floor and typecheck is 3.71x budget on this shared host;
+   deriving v4 floors from these contended measurements would weaken
+   the gate without a trustworthy anchor. No silent/cosmetic rebaseline.
 2. Baseline v3 (`AMD EPYC`, floors 30k/25k/15k, typecheck 2,500 ms)
    remains authoritative.
 3. Beta.9 remains **INCONCLUSIVE / NOT QUALIFIED**; publish/tag/dist-tag
