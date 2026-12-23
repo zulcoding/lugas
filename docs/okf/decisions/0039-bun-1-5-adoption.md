@@ -55,8 +55,17 @@ runtime dependencies, and application-owned Standard Schema validators.
 
 Bun 1.4 remains supported without relying on its environment-sensitive
 server default. Developers who need Bun's error page must opt in explicitly.
-The matrix grows to nine cells; it is not an exhaustive patch census. This
-decision does not qualify beta.9 or authorize publication or tagging.
+The matrix grows to nine cells; it is not an exhaustive patch census.
+
+[CI run 51426962570](https://github.com/ther12k/lugas/actions/runs/51426962570)
+observed a multipart `FormData` difference: for a `text/plain` Blob uploaded
+as `README.md`, Bun 1.4.4 yields the filename-derived `File.type`
+`text/markdown`, whereas Bun 1.5.0 yields `text/plain;charset=utf-8` from
+the declared Blob type. Lugas reports Bun's `File.type` verbatim; it does
+not infer or normalize the type. The uploads smoke checks the exact value
+for the running Bun line.
+
+This decision does not qualify beta.9 or authorize publication or tagging.
 
 ## Revisit triggers
 

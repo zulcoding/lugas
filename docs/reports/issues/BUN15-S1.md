@@ -42,10 +42,28 @@ The existing stale-Valibot mutation initially passed incorrectly after adding Bu
 
 ## Limitations and deferred work
 
-- Local runtime is 1.4.4 only. Bun 1.5.0 and all matrix runner results remain pending exact-head CI; Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
+- Local runtime is 1.4.4 only. See the delta below for CI results on `6189203f`; exact-head CI for the uploads fix is pending. Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
 - Follow-up slices: pair `bun check` with `tsc`; smoke `bun compile`/AOT on the reference app; smoke HTTP/2 over TLS and HTTP/1.1 WebSocket fallback. New `bun build` output modes are deferred.
 - The frozen beta.9 packet and release scripts are untouched. A future release slice must align staging/rehearsal metadata with workspace engines (`scripts/release/package-beta.ts` still stamps the historical floor) and update the packet template's runtime matrix claim before generating new release evidence. Beta.9 remains **not qualified**; publish/tag **HOLD**.
 
 ## Working-tree state and handoff
 
-Only the files listed above are changed (17 modified, 4 new). `bun.lock`, benchmark/baseline files, PR495 files, and the beta.9 packet are untouched. No staging, commit, push, PR, tag, or publish. Parent owns review, commit, push, and exact-head CI.
+Initial handoff: 17 modified and 4 new files, with no staging, commit, push, PR, tag, or publication in that turn. `bun.lock`, benchmark/baseline files, PR495 files, and the beta.9 packet were untouched. Parent owns review, commit, push, and exact-head CI.
+
+## Delta 1 — uploads smoke on Bun 1.5
+
+[CI run 51426962570](https://github.com/ther12k/lugas/actions/runs/51426962570)
+on `6189203f`: Compatibility passed 9/9, including Bun 1.5.0 on all three
+runners. The primary Bun 1.5.0 verify job reported 1,331 pass / 1 fail:
+`examples/uploads/smoke.ts` expected `text/markdown`, but received
+`text/plain;charset=utf-8`. For this `FormData` upload of a `text/plain`
+Blob named `README.md`, Bun 1.4.4 derives the media type from the filename
+while Bun 1.5.0 preserves the declared Blob media type with a charset.
+`examples/uploads/app.ts` reports the parsed `File.type` verbatim.
+
+The smoke now expects precisely the observed value for each supported Bun
+line. Field, filename, size, and upload-limit assertions are unchanged.
+On Bun 1.4.4, `bun run examples/uploads/smoke.ts` printed `uploads-SMOKE-OK`,
+`bun run typecheck` passed, `bun run verify:docs` passed with 0 errors and
+0 warnings, and `git diff --check` passed. Only the smoke, ADR-0039, and
+this report are modified for this delta; no runtime change, commit, or push.

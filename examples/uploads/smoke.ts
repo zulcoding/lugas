@@ -13,10 +13,13 @@ await runSmoke("uploads", async () => {
     form.append("note", "hello");
     form.append("doc", new Blob([new TextEncoder().encode("file content")], { type: "text/plain" }), "README.md");
     const saved = await jsonAt(await fetch(`${base}upload`, { method: "POST", body: form }), 201, "POST /upload");
+    // Bun 1.4 derives the multipart File.type from the filename; Bun 1.5
+    // preserves the declared Blob media type with a charset. Lugas reports it verbatim.
+    const expectedType = Bun.version.startsWith("1.5.") ? "text/plain;charset=utf-8" : "text/markdown";
     matches(
       saved,
-      { note: "hello", saved: [{ field: "doc", filename: "README.md", type: "text/markdown", size: "file content".length }] },
-      "POST /upload fields (type derived from the filename)",
+      { note: "hello", saved: [{ field: "doc", filename: "README.md", type: expectedType, size: "file content".length }] },
+      "POST /upload fields",
     );
 
     const tooBig = new FormData();
