@@ -14,5 +14,7 @@ This policy applies to the public API surface exported from `lugas`,
 
 ## Bun compatibility
 
-Lugas pins Bun 1.4.x. Patch updates within 1.4.x do not require re-review.
-Bun 1.5+ requires an ADR and full test suite rerun.
+[ADR-0039](okf/decisions/0039-bun-1-5-adoption.md) supports stable Bun 1.4.x
+and 1.5.x releases and pins primary CI to 1.5.0. Patch updates within either
+supported minor do not require re-review. Bun 1.6 or later requires a new ADR
+and a full test suite rerun.

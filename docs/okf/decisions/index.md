@@ -38,3 +38,4 @@
 36. [ADR-0036 — Bounded SSE Producer Backpressure](0036-sse-bounded-backpressure.md)
 37. [ADR-0037 — Opt-In SPA Hosting: Explicit Navigation Ownership and a Policy-Capable Shell](0037-spa-hosting.md)
 38. [ADR-0038 — Fail-Closed Browser Origin Guards](0038-browser-origin-guards.md)
+39. [ADR-0039 — Adopt Bun 1.5 While Retaining Bun 1.4](0039-bun-1-5-adoption.md)

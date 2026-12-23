@@ -1,16 +1,18 @@
+import { spawnSync } from "node:child_process";
+
 /**
- * Bun 1.4 development/release baseline check (M5R1-006, M5R1 correction).
- *
- * Pure assertion function — testable without process.exit().
- * Called by verify.ts as the first step.
+ * Pure version assertion used by verify.ts (ADR-0039).
+ * Accepts only stable X.Y.Z versions. If provided, the executable's
+ * --revision line must match that exact version plus a lowercase hex hash.
  */
-export function assertSupportedBunVersion(version: string): void {
-  const parts = version.split(".").map(Number);
-  const major = parts[0] ?? 0;
-  const minor = parts[1] ?? 0;
-  if (major !== 1 || minor !== 4) {
+export function assertSupportedBunVersion(version: string, revisionOutput?: string): void {
+  if (
+    !/^1\.[45]\.(?:0|[1-9][0-9]*)$/.test(version) ||
+    (revisionOutput !== undefined && !new RegExp(`^${version.replaceAll(".", "\\.")}\\+[0-9a-f]+$`).test(revisionOutput))
+  ) {
+    const revisionDetail = revisionOutput === undefined ? "" : ` (--revision ${JSON.stringify(revisionOutput)})`;
     throw new Error(
-      `Lugas requires Bun 1.4.x; current version is ${version}. ` +
+      `Lugas requires Bun 1.4.x or 1.5.x (stable X.Y.Z only); current version is ${JSON.stringify(version)}${revisionDetail}. ` +
       `Bun-native semantics are part of the Lugas contract.`,
     );
   }
@@ -18,7 +20,20 @@ export function assertSupportedBunVersion(version: string): void {
 
 export function checkBunVersion(): void {
   try {
-    assertSupportedBunVersion(Bun.version);
+    // Bun.version can look stable and Bun.revision can be a bare hash even
+    // on a canary. Query the same executable rather than looking on PATH.
+    const result = spawnSync(process.execPath, ["--revision"], {
+      encoding: "utf8",
+      timeout: 3_000,
+      maxBuffer: 4_096,
+    });
+    if (result.error || result.status !== 0 || !result.stdout?.trim()) {
+      const detail = result.error?.message ??
+        (result.status === 0 ? "no output" : result.signal ?? `exit ${result.status}`);
+      throw new Error(`Lugas cannot verify the Bun release: bun --revision unavailable (${detail}).`);
+    }
+    // Strip only the CLI's line ending, not extra whitespace or lines.
+    assertSupportedBunVersion(Bun.version, result.stdout.replace(/\r?\n$/, ""));
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);

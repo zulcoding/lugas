@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "description": "LugasJS \u2014 small, explicit, Bun-native TypeScript framework (pre-release workspace)",
   "type": "module",
+  "engines": {
+    "bun": ">=1.4.0 <1.6.0"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -10,25 +10,25 @@ tags:
 
 # Compatibility
 
-This table is generated from CI results (`compatibility.yml`) run against
-`main` and every release candidate — the six-cell matrix was green on
-`1e96d14`, the source commit of the published `0.1.0-beta.8`, on 2026-12-03,
-after the macOS→arm64-Linux swap. It describes `0.1.0-beta.8`, `main` and
-future candidates; the superseded beta.7 packet is immutable and keeps its own
-historical statement (at which point the retired Apple column was still
-green). Unsupported combinations are
-explicit; support is not implied by broad semver ranges.
+The table reflects the matrix declared in `compatibility.yml` for `main`
+and pull requests. `verify:compatibility-report` binds each row and cell to
+that declaration. A ✅ marks a required CI cell, not a historical pass;
+passing evidence for Bun 1.5.0 comes from CI on the exact head of the
+adopting change. Published releases keep their own historical evidence.
+Unsupported combinations are explicit; a declared runtime line does not
+imply that every individual patch has been tested.
 
 ## Runtime (server core + CLI + testing helpers)
 
-The CLI is verified per-platform in the same matrix (`tests/cli/` covers process spawning, signals, and timeouts — the areas where OSes differ).
+Each platform's matrix cells run `tests/cli/` for process spawning, signals,
+and timeouts. The 1.4.x latest patch selector resolves at run time; CI
+archives the exact version per cell.
 
-Resolved patch values below are lock/CI-resolved; the "1.4.x latest patch" selector resolves at matrix run time and the exact version is archived per cell in CI ([matrix evidence](reports/m6-compatibility.md)).
-
-| Server core / CLI | Declared selector | Exact tested | Linux x86-64 | Linux arm64 | Windows x64 |
+| Server core / CLI | Declared selector | Exact version | Linux x86-64 | Linux arm64 | Windows x64 |
 |---|---|---|---|---|---|
 | Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |
-| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |
+| Server core | **1.4.x** latest patch | recorded in CI summary per run | ✅ | ✅ | ✅ |
+| Server core | **1.5.0** | 1.5.0 | ✅ | ✅ | ✅ |
 
 macOS is **not** part of the matrix and is not claimed as supported. It was
 replaced by arm64 Linux (#482) after the macOS runner pool repeatedly
@@ -38,7 +38,10 @@ remain in the attested packet and in
 [`reports/m6-compatibility.md`](reports/m6-compatibility.md); they do not
 apply to later candidates.
 
-Bun outside **1.4.x (patch releases)** is unsupported: through its own 1.x line, Lugas pins to Bun 1.4 only (native `Bun.serve({ routes })` method-map semantics, spawn timeout properties, filesystem semantics). Other Bun majors are neither tested nor claimed.
+[ADR-0039](okf/decisions/0039-bun-1-5-adoption.md) supports stable patches
+in the Bun 1.4 and 1.5 lines. The matrix exercises the 1.4.0 floor, the
+latest 1.4 patch, and the 1.5.0 CI pin. Other patches are not separate
+matrix cells.
 
 ## Type checking
 
@@ -67,21 +70,22 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
 |---|---|
 | Prebuilt browser artifact (`lugas/client/browser` → `build/lugas-client.esm.js`) | ✅ shipped in the packed tarball; same-origin real-browser execution verified — see [`reports/issues/M7-005.md`](reports/issues/M7-005.md) |
 | Bun.build browser target → standalone Node execution with fetch stub | ✅ (linux-x64 CI; no Bun global references permitted by graph check) |
-| Real browsers in the per-OS compatibility matrix | ⚠️ not part of the 6-cell matrix — the automation-driven same-origin lane (`tests/browser/`, zero-dependency CDP driver) executes in the Linux verify gate and skips cleanly where no browser binary exists |
+| Real browsers in the per-OS compatibility matrix | ⚠️ not part of the 9-cell matrix — the automation-driven same-origin lane (`tests/browser/`, zero-dependency CDP driver) executes in the Linux verify gate and skips cleanly where no browser binary exists |
 
 ## Explicit non-goals / unsupported
 
 - Node.js running the server core or CLI (client bundles remain runtime-neutral).
-- Bun ≤ 1.3.x or ≥ 1.5.x.
+- Bun 1.3 and earlier, Bun 1.6 and later, and prerelease versions.
 - Windows path behaviors beyond what Bun itself normalizes.
 
 ## How this was verified
 
-- Matrix: `.github/workflows/compatibility.yml` — 3 OS × 2 Bun = 6 cells
-  (ubuntu-latest, ubuntu-24.04-arm, windows-latest), all green on `bd656a5`
-  and on `1e96d14`
+- Current matrix declaration: `.github/workflows/compatibility.yml` —
+  3 OS × 3 Bun selectors = 9 cells (ubuntu-latest, ubuntu-24.04-arm,
+  windows-latest). Check exact-head CI for results.
+- Historical Bun 1.4-only matrix: green on `bd656a5` and `1e96d14`
   ([run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638),
-  14 steps executed in every cell).
+  14 steps executed in every cell). These runs do not verify Bun 1.5.
   Historical M6 evidence (including the retired macOS cells) remains in
   [`docs/reports/m6-compatibility.md`](reports/m6-compatibility.md).
   The later asset-security matrix run
@@ -92,10 +96,8 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
   historical M6 matrix result.
   Pre-PR M6 candidate evidence remains
   [33000006619](https://github.com/ther12k/lugas/actions/runs/33000006619) @ `5324aee`.
-- Local deep verification (full `bun run verify`: build, typecheck, the complete
-  test suite incl. security/integration/conformance/docs/golden, and the perf
-  gate): linux-x64, Bun 1.4.0, TS 7.0.2. The exact test count is deliberately
-  not stated here — it changes every commit and would rot (this line said 605
-  while the suite had grown past 1,040). Trust `bun test` output, not this doc.
-- Matrix cells run: `bun install --frozen-lockfile`, `bun run typecheck`,
-  unit+conformance tests, security tests.
+- Historical local deep verification (`bun run verify`, including the
+  performance gate): Linux x86-64, Bun 1.4.0, and TypeScript 7.0.2.
+- Matrix cells run: `bun install --frozen-lockfile`, `bun run build`,
+  `bun run verify:compatibility-report`, `bun run typecheck`, and unit,
+  conformance, static, CLI, and security tests.

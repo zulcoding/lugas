@@ -130,6 +130,9 @@ describe("verifier mutation tests (#294)", () => {
     const cases: Array<[string, string]> = [
       ["^1.4", "Supported from **^1.4** onward"],
       ["~1.4", "Supported from **~1.4** onward"],
+      ["^1.5", "Supported from **^1.5** onward"],
+      ["~1.5", "Supported from **~1.5** onward"],
+      ["^1.6", "Supported from **^1.6** onward"],
       [">=1.4", "Requires Bun >=1.4"],
       ["1.x", "Works on Bun 1.x everywhere"],
     ];
@@ -144,6 +147,32 @@ describe("verifier mutation tests (#294)", () => {
       } finally {
         sb.cleanup();
       }
+    }
+  });
+
+  test("duplicate Bun selectors FAIL even when every distinct cell is documented", () => {
+    const sb = buildSandbox((root) => {
+      patch(root, ".github/workflows/compatibility.yml", 'bun: ["1.4.0", "1.4.x", "1.5.0"]', 'bun: ["1.4.0", "1.4.x", "1.5.0", "1.5.0"]');
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ workflow Bun selectors are unique");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("duplicate OS lanes FAIL even with the expected count", () => {
+    const sb = buildSandbox((root) => {
+      patch(root, ".github/workflows/compatibility.yml", "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]", "os: [ubuntu-latest, ubuntu-latest, windows-latest]");
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ workflow OS lanes are unique");
+    } finally {
+      sb.cleanup();
     }
   });
 
@@ -165,8 +194,8 @@ describe("verifier mutation tests (#294)", () => {
       patch(
         root,
         "docs/compatibility.md",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |\n| Server core | **1.5.0** | claimed anyway | ✅ | ✅ | ✅ |",
+        "| Server core | **1.5.0** | 1.5.0 | ✅ | ✅ | ✅ |",
+        "| Server core | **1.5.0** | 1.5.0 | ✅ | ✅ | ✅ |\n| Server core | **1.5.9** | claimed anyway | ✅ | ✅ | ✅ |",
       );
     });
     try {
@@ -234,7 +263,7 @@ describe("matrix platform swap (#482)", () => {
     try {
       const r = runSandbox(sb);
       expect(r.code).toBe(1);
-      expect(r.output).toContain("workflow declares a 3×2 matrix");
+      expect(r.output).toContain("✗ workflow declares a matrix with 3 OS lanes and at least one Bun selector: 2 OS × 3 Bun");
     } finally {
       sb.cleanup();
     }
