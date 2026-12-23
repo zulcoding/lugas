@@ -47,7 +47,8 @@ export type SafeServeOptions = {
   development?: boolean;
   /**
    * Defaults to false, independently of `development`. Set true explicitly
-   * to let listeners share a port where Bun supports `SO_REUSEPORT` (Linux).
+   * to let listeners share a port where Bun supports it (observed on the
+   * Linux and Windows compatibility runners).
    */
   reusePort?: boolean;
   /**

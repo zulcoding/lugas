@@ -16,8 +16,8 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 - Accept stable Bun 1.4.x and 1.5.x; pin primary CI to 1.5.0.
 - `app.serve()` defaults to production mode on both Bun lines. Use
   `development: true` to opt into Bun's development error page. Port binds
-  are exclusive by default; sharing a port on Linux requires
-  `reusePort: true`. HTTP/2 remains an opt-in TLS option on Bun 1.5.
+  are exclusive by default; sharing a port requires `reusePort: true` where
+  Bun supports it. HTTP/2 remains an opt-in TLS option on Bun 1.5.
 - Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
   budget. Set a route `budget` or app `bodyBudget` for larger uploads, within
   the Bun transport ceiling. Routes without a declared body are unchanged.

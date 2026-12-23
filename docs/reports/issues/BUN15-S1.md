@@ -11,7 +11,7 @@
 
 | Area | Files | Result |
 |---|---|---|
-| Runtime guard and metadata | `scripts/check-bun-version.ts`, `tests/unit/bun-version.test.ts`, `package.json` | Pure guard accepts stable 1.4.x and 1.5.x only. Malformed versions, whitespace, leading zeroes, prerelease and build suffixes are rejected; no test invokes the process-exit wrapper. Workspace engines matches `>=1.4.0 <1.6.0`; no runtime dependency, lockfile, package-manager, or typings change. |
+| Runtime guard and metadata | `scripts/check-bun-version.ts`, `tests/unit/bun-version.test.ts`, `package.json` | The pure guard accepts stable 1.4.x and 1.5.x only. Malformed version strings and nonmatching `--revision` output are rejected; wrapper tests run in isolated subprocesses. Workspace engines matches `>=1.4.0 <1.6.0`; no runtime dependency, lockfile, package-manager, or typings change. |
 | CI and compatibility evidence | `.bun-version`, `.github/workflows/compatibility.yml`, `scripts/verify-compatibility-report.ts`, `tests/unit/compat-verifier-mutations.test.ts`, `docs/compatibility.md` | Pin 1.5.0; declare 1.4.0, 1.4.x latest patch, 1.5.0 on each existing runner. The verifier requires three OS lanes and a nonempty, dynamically sized Bun axis. It requires patch/latest annotations for all `1.<minor>.x` mentions and retains broad-semver rejection and matrix/doc binding. The adopting change's exact-head CI is the evidence, not the static table marks. |
 | Version decision and user guidance | `docs/okf/decisions/0039-bun-1-5-adoption.md`, `docs/okf/decisions/index.md`, `docs/beta-compatibility-policy.md`, `README.md`, `docs/getting-started.md`, `.github/ISSUE_TEMPLATE/{bug-report,feature-request}.yml`, `CHANGELOG.md` | Accepted ADR and supported patch policy; updated requirements and Unreleased notes. OKF `MANIFEST.md` and `SHA256SUMS.md` are original bundle snapshots, not live verifier inputs; no regeneration tool found or update required. |
 | Secure serve default | `src/internal/serve.ts`, `src/internal/prepared-app.ts`, `tests/security/serve-development.test.ts`, `tests/fixtures/security/serve-fallback-error.ts` | Omitted `development` explicitly maps to `false`; `true` still works. The loopback test uses a standalone process because the test runner treats raw Bun handler throws differently. It checks a genuine native 500 for absence of a synthetic secret, stack marker, and HTML development page. The fixture and the opt-in test stop their port-0 listeners in `finally`. |
@@ -22,7 +22,7 @@ The existing stale-Valibot mutation initially passed incorrectly after adding Bu
 ## Security and compatibility decisions
 
 - Production default is for Bun's unhandled error response; existing Lugas error-policy wrappers and explicit user `fetch`/`error` behavior were not rewritten. Keep `development: true` local. Production redaction here is of the HTTP response, not server-side logs.
-- `http2?: boolean` documents Bun 1.5 TLS opt-in. Allow it alongside WebSocket routes because the same listener still negotiates HTTP/1.1 for upgrades. A blanket rejection would disallow this valid pairing. There is no Lugas diagnostic, negotiation logic, or default change for HTTP/2; actual negotiation and WebSocket interoperability await smoke evidence. Port binding is exclusive by default; shared binds require explicit `reusePort: true` on Linux (see round 2 below).
+- `http2?: boolean` documents Bun 1.5 TLS opt-in. Allow it alongside WebSocket routes because the same listener still negotiates HTTP/1.1 for upgrades. A blanket rejection would disallow this valid pairing. There is no Lugas diagnostic, negotiation logic, or default change for HTTP/2; actual negotiation and WebSocket interoperability await smoke evidence. Port binding is exclusive by default; shared binds require explicit `reusePort: true` where supported (observed on Linux and Windows).
 - `rg` audit of `.resolves`/`.rejects` confirmed each assertion is awaited, including the four multiline sites in `tests/forms/client-form.test.ts`, `tests/unit/benchmark-validity.test.ts`, and `examples/spa-starter/tests/harness.test.ts`. No edits there. Neither library/browser build entrypoint depends on `NODE_ENV` or `--development`; the CI jobs listed below also build on Bun 1.5.0.
 
 ## Verification (Linux x86-64, Bun 1.4.4)
@@ -42,7 +42,7 @@ The existing stale-Valibot mutation initially passed incorrectly after adding Bu
 
 ## Limitations and deferred work
 
-- Local runtime is 1.4.4 only. CI results for `6189203f` and `269baf64` are below; the round 2 fixes need their own exact-head run. Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
+- Local runtime is 1.4.4 only. CI results for `6189203f`, `269baf64`, and `75c5caf5` are below; the round 3 fixes need their own exact-head run. Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
 - Follow-up slices: pair `bun check` with `tsc`; smoke `bun compile`/AOT on the reference app; smoke HTTP/2 over TLS and HTTP/1.1 WebSocket fallback. New `bun build` output modes are deferred.
 - The frozen beta.9 packet and release scripts are untouched. A future release slice must align staging/rehearsal metadata with workspace engines (`scripts/release/package-beta.ts` still stamps the historical floor) and update the packet template's runtime matrix claim before generating new release evidence. Beta.9 remains **not qualified**; publish/tag **HOLD**.
 
@@ -82,16 +82,13 @@ passed 9/9. These runs predate the following fixes and do not verify them:
   independently of `development`. A Bun 1.4.4 probe with `NODE_ENV=production`
   on the reviewed head allowed a second bind without the option; the new
   exclusive-bind test failed there and passes with the fix. The Linux
-  opt-in test proves both listeners can bind simultaneously and checks each
-  response without relying on load-balancer scheduling. On Windows/macOS
-  the test expects the second bind to fail because Bun ignores the option;
-  that branch still needs cross-platform CI.
+  opt-in test verified both listeners could bind simultaneously. The initial
+  expectation that Windows would reject the shared bind was overturned by
+  round 3 CI evidence below.
 - `scripts/check-bun-version.ts`, `tests/unit/bun-version.test.ts` and
-  ADR-0039: the wrapper passes `Bun.revision`. The guard rejects hyphenated
-  revisions even when the version looks stable. Tests accept the version
-  plus build-metadata format and a bare revision hash, and reject canary,
-  beta, alpha, rc, and other hyphenated revisions. Local `bun -e` printed
-  `Bun.version=1.4.4` and the bare `Bun.revision=38afee6c84fcf48c0edb2466aa4b27d287a59c30`.
+  ADR-0039: round 2 initially checked `Bun.revision`. That field is a bare
+  hash on canaries too; round 3 switches to the executable's `--revision`
+  output.
 - `scripts/verify-compatibility-report.ts`, `tests/unit/compat-verifier-mutations.test.ts`:
   reject duplicate OS/Bun entries and bare caret/tilde major.minor claims
   across minor lines. Mutations cover duplicates and `^1.5`, `~1.5`, and
@@ -104,6 +101,33 @@ Local Bun 1.4.4 commands for this round: `bun run build`, `bun run typecheck`,
 (41 pass / 0 fail), `bun run verify:compatibility-report`, `bun run verify:docs`
 (0 errors / 0 warnings), `bun run examples/uploads/smoke.ts` (`uploads-SMOKE-OK`),
 and `git diff --check` all passed. `bun test tests/unit/ tests/security/ tests/conformance/`
-also passed (605 pass / 1 skip / 0 fail). New exact-head CI is pending.
-Round 2 is unstaged and uncommitted; no push. The lockfile, benchmark/baseline
-files, and release packet are untouched.
+also passed (605 pass / 1 skip / 0 fail). The round 2 worktree was handed
+back uncommitted; see the resulting exact-head CI below.
+
+## Round 3 — executable revision check and Windows shared binds
+
+On `75c5caf5`, [CI run 51432247780](https://github.com/zulcoding/lugas/actions/runs/51432247780)
+passed verify on Bun 1.5.0 (1,342 pass / 0 fail).
+[Compatibility run 51432247734](https://github.com/zulcoding/lugas/actions/runs/51432247734)
+passed 6/9: the second bind succeeded with `reusePort: true` in every Windows
+lane, contrary to the test's expectation. The exclusive-default test passed
+on Windows. The opt-in test now expects two live listeners on the same port
+on all matrix runners. It checks the first listener before the shared bind
+and the second after stopping the first, without asserting load distribution.
+No server behavior changed in this round.
+
+Local `bun --revision` returned `1.4.4+38afee6c8`. Unlike `Bun.revision`,
+which can return a bare hash even for a canary, the executable reports a
+canary label (e.g. `1.5.1-canary.1+f4d77acea`). The guard now invokes
+`process.execPath --revision` with a 3-second timeout, strips the CLI line
+ending, and requires the exact supported version plus a lowercase hex hash.
+Tests cover the running executable, an unavailable executable (exit 1),
+prerelease labels, version mismatch, bare hashes, and other malformed output.
+
+On Bun 1.4.4, `bun run typecheck`,
+`bun test tests/unit/bun-version.test.ts tests/unit/compat-verifier-mutations.test.ts tests/security/serve-development.test.ts`
+(50 pass / 0 fail), `bun run verify:compatibility-report`, `bun run verify:docs`
+(0 errors / 0 warnings), `bun run examples/uploads/smoke.ts` (`uploads-SMOKE-OK`),
+and `git diff --check` passed. The round 3 fixes are unstaged and uncommitted;
+no push. New exact-head CI is pending. The lockfile, benchmark/baseline files,
+and release packet are untouched.

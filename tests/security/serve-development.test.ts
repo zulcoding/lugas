@@ -77,23 +77,13 @@ test("serve shares a port only with explicit reusePort on supported platforms", 
   const first = bindServer("first", { port: 0, reusePort: true });
   let second: LugasServer | undefined;
   try {
-    const options = { port: first.port!, reusePort: true };
-    if (process.platform !== "linux") {
-      // Bun documents reusePort as Linux-only. This opt-in cannot allow a
-      // second listener where Bun ignores the option (Windows and macOS).
-      expect(() => {
-        second = bindServer("second", options);
-      }).toThrow(/EADDRINUSE|in use/i);
-      await expectMarker(first, "first");
-    } else {
-      // Check the first before the shared bind and the second after the first
-      // stops, rather than relying on kernel load balancing to hit both.
-      await expectMarker(first, "first");
-      second = bindServer("second", options);
-      expect(second.port).toBe(first.port);
-      await first.stop(true);
-      await expectMarker(second, "second");
-    }
+    // Check the first before the shared bind and the second after the first
+    // stops, rather than assuming how Bun or the OS distributes traffic.
+    await expectMarker(first, "first");
+    second = bindServer("second", { port: first.port!, reusePort: true });
+    expect(second.port).toBe(first.port);
+    await first.stop(true);
+    await expectMarker(second, "second");
   } finally {
     await second?.stop(true);
     await first.stop(true);

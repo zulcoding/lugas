@@ -32,10 +32,13 @@ runtime dependencies, and application-owned Standard Schema validators.
 
 - Support Bun 1.4.x and 1.5.x stable releases. The verification guard accepts
   only clean `X.Y.Z` version strings (no leading zeros, suffixes, or
-  whitespace). It also rejects hyphenated revisions because `Bun.version`
-  may look stable on a canary build. Other runtime lines and prereleases
-  are outside this decision. The workspace `engines.bun` range is
-  `>=1.4.0 <1.6.0`.
+  whitespace). The guard also queries `--revision` from the running Bun
+  executable and requires the exact version followed by `+` and a lowercase
+  hexadecimal hash. A canary's `Bun.version` can look stable and its
+  `Bun.revision` can be a bare hash, so neither alone is enough. If the
+  command fails or its output does not match, verification stops. Other
+  runtime lines and prereleases are outside this decision. The workspace
+  `engines.bun` range is `>=1.4.0 <1.6.0`.
 - Pin primary CI to Bun 1.5.0. Keep compatibility lanes for 1.4.0 and the
   latest 1.4 patch, and add 1.5.0 to each existing platform. The matrix
   declaration is not evidence of passing tests; use exact-head results.
@@ -44,8 +47,8 @@ runtime dependencies, and application-owned Standard Schema validators.
   error page from being exposed by default on either runtime line. Pass
   `reusePort: false` explicitly by default to keep binds exclusive even
   when Bun 1.4 would imply reuse from `development: false`. Shared-port
-  listeners must set `reusePort: true` explicitly; Bun supports it on Linux
-  and ignores it on Windows and macOS.
+  listeners must set `reusePort: true` explicitly where Bun supports it.
+  Shared binds were observed on the Linux and Windows compatibility runners.
 - Expose `http2?: boolean` as a native Bun 1.5 TLS opt-in. Lugas does not
   enable it or add its own validation. HTTP/1.1 remains available on the
   same listener, so apps may still declare WebSocket routes, but upgrades

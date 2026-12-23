@@ -1,5 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { assertSupportedBunVersion } from "../../scripts/check-bun-version";
+
+const scriptUrl = new URL("../../scripts/check-bun-version.ts", import.meta.url).href;
+
+// Exercise the exit-on-error wrapper in a separate process, not the test runner.
+function runCheck(beforeCheck = "") {
+  return spawnSync(process.execPath, ["-e", `
+    import { checkBunVersion } from ${JSON.stringify(scriptUrl)};
+    ${beforeCheck}
+    checkBunVersion();
+    console.log("BUN-VERSION-OK");
+  `], { encoding: "utf8", timeout: 4_000 });
+}
 
 describe("Bun version guard (ADR-0039)", () => {
   for (const version of ["1.4.0", "1.4.4", "1.5.0", "1.5.9"]) {
@@ -8,9 +21,31 @@ describe("Bun version guard (ADR-0039)", () => {
     });
   }
 
-  test("accepts stable revisions with build metadata or a bare commit hash", () => {
-    expect(() => assertSupportedBunVersion("1.5.0", "1.5.0+hash")).not.toThrow();
-    expect(() => assertSupportedBunVersion("1.4.4", "38afee6c84fcf48c0edb2466aa4b27d287a59c30")).not.toThrow();
+  test("accepts stable --revision output for the exact version", () => {
+    expect(() => assertSupportedBunVersion("1.5.0", "1.5.0+abc123")).not.toThrow();
+    expect(() => assertSupportedBunVersion("1.4.4", "1.4.4+38afee6c8")).not.toThrow();
+  });
+
+  for (const output of ["1.5.1+abc123", "abc123", "1x5x0+abc123", "1.5.0+", "1.5.0+xyz", "1.5.0+abc123\n", ""]) {
+    test(`rejects invalid --revision output ${JSON.stringify(output)}`, () => {
+      expect(() => assertSupportedBunVersion("1.5.0", output)).toThrow("--revision");
+    });
+  }
+
+  test("checkBunVersion accepts the running executable's --revision output", () => {
+    const result = runCheck();
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe("BUN-VERSION-OK");
+  });
+
+  test("checkBunVersion fails closed when --revision cannot run", () => {
+    const result = runCheck('process.execPath += ".missing-bun-version-test/bun";');
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("bun --revision unavailable");
+    expect(result.stdout).not.toContain("BUN-VERSION-OK");
   });
 
   for (const label of ["canary.1", "beta.2", "alpha", "rc.1", "nightly"]) {
