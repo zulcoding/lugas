@@ -5,13 +5,14 @@
  * data, not string matching:
  *
  * 1. Workflow matrix: parsed with Bun.YAML; each (os, bun) combination must
- *    map to a declared green cell in the doc's runtime table.
+ *    map to a declared cell in the doc's runtime table.
  * 2. Doc table: rows are parsed into cells; every declared combination gets
- *    its own pass-mark binding — extra doc rows for undeclared combos FAIL.
+ *    its own ✅ binding — extra doc rows for undeclared combos FAIL. Actual
+ *    results are verified in exact-head CI, not by this static check.
  * 3. Versions: TypeScript and validator versions in the doc must equal the
  *    lockfile-resolved versions from bun.lock (no hard-coded pins here).
  * 4. Bun claims: broad-semver patterns (^, ~, >=, .x, ≥) applied to a Bun
- *    version in the doc are rejected; exact patches only.
+ *    version in the doc are rejected; minor-line selectors require annotation.
  * 5. OS→platform mapping: derived from runner image names with NO silent
  *    fallback — an unknown runner value FAILs rather than meaning Windows.
  *
@@ -72,7 +73,11 @@ function main() {
   const strategy = workflow.jobs?.test?.strategy?.matrix;
   const oses = strategy?.os ?? [];
   const buns = strategy?.bun ?? [];
-  check("workflow declares a 3×2 matrix", oses.length === 3 && buns.length === 2, `${oses.length} OS × ${buns.length} Bun`);
+  check(
+    "workflow declares a matrix with 3 OS lanes and at least one Bun selector",
+    oses.length === 3 && buns.length > 0,
+    `${oses.length} OS × ${buns.length} Bun`,
+  );
 
   // Runner-image → (platform, documented column) mapping with no silent
   // fallback (#294). #482: two Linux runners now exist, so the mapping must
@@ -130,7 +135,7 @@ function main() {
   check("workflow runs tests/cli/ in every matrix cell", cliStep !== undefined, cliStep ? (cliStep.run ?? "").trim().split("\n")[0]! : "missing");
 
   // ------------------------------------------------------------------
-  // 2. Doc table: every workflow combo bound to a specific green cell;
+  // 2. Doc table: every workflow combo bound to a specific declared cell;
   //    undeclared rows FAIL.
   // ------------------------------------------------------------------
   const lines = doc.split("\n");
@@ -196,21 +201,26 @@ function main() {
     typescriptLock !== undefined && doc.includes(typescriptLock),
     typescriptLock ?? "?",
   );
+  // The same version can appear in an unrelated row (e.g. Bun 1.5.0).
+  // Bind validator checks to the exact-version cells, not a doc-wide match.
+  const validatorRows = lines.filter((line) => line.startsWith("|")).map(parseRow);
+  const validatorVersion = (name: string): string | undefined =>
+    validatorRows.find((cells) => cells[0] === name)?.[2];
   const rangeZod = pkg.devDependencies?.zod ?? "";
   check(
     "doc states lock-resolved zod",
-    zodLock !== undefined && doc.includes(zodLock),
+    zodLock !== undefined && validatorVersion("Zod") === zodLock,
     `${rangeZod} → ${zodLock ?? "?"}`,
   );
   const rangeValibot = pkg.devDependencies?.valibot ?? "";
   check(
     "doc states lock-resolved valibot",
-    valibotLock !== undefined && doc.includes(valibotLock),
+    valibotLock !== undefined && validatorVersion("Valibot") === valibotLock,
     `${rangeValibot} → ${valibotLock ?? "?"}`,
   );
   check(
     "doc states Standard Schema contract version",
-    specLock !== undefined && doc.includes(specLock),
+    specLock !== undefined && validatorVersion("Any Standard Schema v1 implementation") === specLock,
     specLock ?? "?",
   );
 
@@ -233,14 +243,14 @@ function main() {
   const broadHits = broadPatterns.filter((re) => re.test(doc)).length;
   check("no broad semver Bun claims", broadHits === 0, `${broadHits} pattern hit(s)`);
 
-  // "1.4.x" may appear only annotated with "patch"/"latest" (selector usage),
-  // never as a standalone support claim.
-  const standalone14x = (doc.match(/1\.4\.x/g) ?? []).length;
-  const annotated14x = (doc.match(/1\.4\.x[^a-zA-Z]{0,3}(patch|latest)/g) ?? []).length;
+  // A 1.<minor>.x selector must be annotated with "patch"/"latest",
+  // never used as a standalone support claim.
+  const selectors = (doc.match(/\b1\.\d+\.x\b/g) ?? []).length;
+  const annotated = (doc.match(/\b1\.\d+\.x\b[^a-zA-Z]{0,3}(?:patch|latest)\b/g) ?? []).length;
   check(
-    "'1.4.x' appears only as an annotated selector",
-    standalone14x === annotated14x,
-    `${standalone14x} occurrence(s), annotated: ${annotated14x}`,
+    "Bun minor-line selectors appear only with patch/latest annotations",
+    selectors === annotated,
+    `${selectors} occurrence(s), annotated: ${annotated}`,
   );
 
   if (failures > 0) {

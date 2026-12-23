@@ -138,6 +138,8 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // pre-arming gate.
   const server = Bun.serve({
     ...options,
+    // Do not expose Bun's development error page unless explicitly opted in.
+    development: options.development ?? false,
     routes: prepared.bunRoutes,
     fetch: fetchHandler,
     ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),

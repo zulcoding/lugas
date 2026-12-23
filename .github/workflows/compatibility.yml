@@ -20,7 +20,7 @@ jobs:
         # runner that actually schedules. macOS is no longer matrix-verified
         # and is no longer claimed as supported.
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
-        bun: ["1.4.0", "1.4.x"]
+        bun: ["1.4.0", "1.4.x", "1.5.0"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

@@ -165,8 +165,8 @@ describe("verifier mutation tests (#294)", () => {
       patch(
         root,
         "docs/compatibility.md",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |\n| Server core | **1.5.0** | claimed anyway | ✅ | ✅ | ✅ |",
+        "| Server core | **1.5.0** | 1.5.0 | ✅ | ✅ | ✅ |",
+        "| Server core | **1.5.0** | 1.5.0 | ✅ | ✅ | ✅ |\n| Server core | **1.5.9** | claimed anyway | ✅ | ✅ | ✅ |",
       );
     });
     try {
@@ -234,7 +234,7 @@ describe("matrix platform swap (#482)", () => {
     try {
       const r = runSandbox(sb);
       expect(r.code).toBe(1);
-      expect(r.output).toContain("workflow declares a 3×2 matrix");
+      expect(r.output).toContain("✗ workflow declares a matrix with 3 OS lanes and at least one Bun selector: 2 OS × 3 Bun");
     } finally {
       sb.cleanup();
     }

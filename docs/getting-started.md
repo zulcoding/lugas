@@ -15,7 +15,7 @@ tags:
 bun add lugas@beta
 ```
 
-Lugas requires [Bun](https://bun.sh) 1.4.x. TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
+Lugas requires [Bun](https://bun.sh) 1.4.x or 1.5.x (1.5.0 pinned for CI). TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
 
 > Pre-release builds are published under npm `beta`; `latest` intentionally lags at the newest stable-marked build. `bun add lugas@beta` installs the newest **published** prerelease. Check [npm](https://www.npmjs.com/package/lugas) for the current resolution.
 >

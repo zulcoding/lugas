@@ -33,7 +33,7 @@ body:
     id: constraints
     attributes:
       label: Constraints and requirements
-      description: Effect on the zero-dependency core, typing/contract implications, testing needs, and compatibility (Bun 1.4.x, browser client).
+      description: Effect on the zero-dependency core, typing/contract implications, testing needs, and compatibility (Bun 1.4.x/1.5.x, browser client).
   - type: textarea
     id: alternatives
     attributes:
