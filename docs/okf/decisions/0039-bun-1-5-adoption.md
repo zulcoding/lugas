@@ -31,17 +31,21 @@ runtime dependencies, and application-owned Standard Schema validators.
 ## Decision
 
 - Support Bun 1.4.x and 1.5.x stable releases. The verification guard accepts
-  only clean `X.Y.Z` strings (no leading zeros, suffixes, or whitespace); other
-  runtime lines and prereleases are outside this decision. The workspace
-  `engines.bun` range is `>=1.4.0 <1.6.0`.
+  only clean `X.Y.Z` version strings (no leading zeros, suffixes, or
+  whitespace). It also rejects hyphenated revisions because `Bun.version`
+  may look stable on a canary build. Other runtime lines and prereleases
+  are outside this decision. The workspace `engines.bun` range is
+  `>=1.4.0 <1.6.0`.
 - Pin primary CI to Bun 1.5.0. Keep compatibility lanes for 1.4.0 and the
   latest 1.4 patch, and add 1.5.0 to each existing platform. The matrix
   declaration is not evidence of passing tests; use exact-head results.
 - Have `app.serve()` explicitly pass `development: false` unless the
   caller opts into `development: true`. This prevents Bun's development
-  error page from being exposed by default on either runtime line. Lugas
-  does not set `reusePort`; deployments with multiple processes binding
-  the same port must pass `reusePort: true` explicitly where supported.
+  error page from being exposed by default on either runtime line. Pass
+  `reusePort: false` explicitly by default to keep binds exclusive even
+  when Bun 1.4 would imply reuse from `development: false`. Shared-port
+  listeners must set `reusePort: true` explicitly; Bun supports it on Linux
+  and ignores it on Windows and macOS.
 - Expose `http2?: boolean` as a native Bun 1.5 TLS opt-in. Lugas does not
   enable it or add its own validation. HTTP/1.1 remains available on the
   same listener, so apps may still declare WebSocket routes, but upgrades
@@ -57,7 +61,7 @@ Bun 1.4 remains supported without relying on its environment-sensitive
 server default. Developers who need Bun's error page must opt in explicitly.
 The matrix grows to nine cells; it is not an exhaustive patch census.
 
-[CI run 51426962570](https://github.com/ther12k/lugas/actions/runs/51426962570)
+[CI run 51426962570](https://github.com/zulcoding/lugas/actions/runs/51426962570)
 observed a multipart `FormData` difference: for a `text/plain` Blob uploaded
 as `README.md`, Bun 1.4.4 yields the filename-derived `File.type`
 `text/markdown`, whereas Bun 1.5.0 yields `text/plain;charset=utf-8` from

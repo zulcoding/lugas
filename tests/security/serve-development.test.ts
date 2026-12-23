@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { defineApp } from "../../src/core/app";
+import type { LugasServer, SafeServeOptions } from "../../src/internal/serve";
 
 const fixture = fileURLToPath(new URL("../fixtures/security/serve-fallback-error.ts", import.meta.url));
 
@@ -41,5 +42,60 @@ test("serve honors explicit development: true", async () => {
     expect(await res.text()).toBe("ok");
   } finally {
     server.stop(true);
+  }
+});
+
+function bindServer(marker: string, options: SafeServeOptions): LugasServer {
+  return defineApp({ routes: {} }).serve({
+    hostname: "127.0.0.1",
+    ...options,
+    fetch: () => new Response(marker),
+  });
+}
+
+async function expectMarker(server: LugasServer, marker: string): Promise<void> {
+  const res = await fetch(server.url, { keepalive: false, signal: AbortSignal.timeout(3_000) });
+  expect(res.status).toBe(200);
+  expect(await res.text()).toBe(marker);
+}
+
+test("serve binds a port exclusively by default", async () => {
+  const first = bindServer("first", { port: 0 });
+  let second: LugasServer | undefined;
+  try {
+    expect(() => {
+      second = bindServer("second", { port: first.port! });
+    }).toThrow(/EADDRINUSE|in use/i);
+    await expectMarker(first, "first");
+  } finally {
+    await second?.stop(true);
+    await first.stop(true);
+  }
+});
+
+test("serve shares a port only with explicit reusePort on supported platforms", async () => {
+  const first = bindServer("first", { port: 0, reusePort: true });
+  let second: LugasServer | undefined;
+  try {
+    const options = { port: first.port!, reusePort: true };
+    if (process.platform !== "linux") {
+      // Bun documents reusePort as Linux-only. This opt-in cannot allow a
+      // second listener where Bun ignores the option (Windows and macOS).
+      expect(() => {
+        second = bindServer("second", options);
+      }).toThrow(/EADDRINUSE|in use/i);
+      await expectMarker(first, "first");
+    } else {
+      // Check the first before the shared bind and the second after the first
+      // stops, rather than relying on kernel load balancing to hit both.
+      await expectMarker(first, "first");
+      second = bindServer("second", options);
+      expect(second.port).toBe(first.port);
+      await first.stop(true);
+      await expectMarker(second, "second");
+    }
+  } finally {
+    await second?.stop(true);
+    await first.stop(true);
   }
 });

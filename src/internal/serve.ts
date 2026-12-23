@@ -140,6 +140,8 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     ...options,
     // Do not expose Bun's development error page unless explicitly opted in.
     development: options.development ?? false,
+    // Bun 1.4 can enable reusePort implicitly with development: false.
+    reusePort: options.reusePort ?? false,
     routes: prepared.bunRoutes,
     fetch: fetchHandler,
     ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),

@@ -22,8 +22,8 @@ The existing stale-Valibot mutation initially passed incorrectly after adding Bu
 ## Security and compatibility decisions
 
 - Production default is for Bun's unhandled error response; existing Lugas error-policy wrappers and explicit user `fetch`/`error` behavior were not rewritten. Keep `development: true` local. Production redaction here is of the HTTP response, not server-side logs.
-- `http2?: boolean` documents Bun 1.5 TLS opt-in. Allow it alongside WebSocket routes because the same listener still negotiates HTTP/1.1 for upgrades. A blanket rejection would disallow this valid pairing. There is no Lugas diagnostic, negotiation logic, or default change for HTTP/2; actual negotiation and WebSocket interoperability await smoke evidence. No `reusePort` option is injected: deployments relying on shared binds must pass `reusePort: true` explicitly on Bun 1.5.
-- `rg` audit of `.resolves`/`.rejects` confirmed each assertion is awaited, including the four multiline sites in `tests/forms/client-form.test.ts`, `tests/unit/benchmark-validity.test.ts`, and `examples/spa-starter/tests/harness.test.ts`. No edits there. Neither library/browser build entrypoint depends on `NODE_ENV` or `--development`; build behavior under Bun 1.5 still needs exact-head CI.
+- `http2?: boolean` documents Bun 1.5 TLS opt-in. Allow it alongside WebSocket routes because the same listener still negotiates HTTP/1.1 for upgrades. A blanket rejection would disallow this valid pairing. There is no Lugas diagnostic, negotiation logic, or default change for HTTP/2; actual negotiation and WebSocket interoperability await smoke evidence. Port binding is exclusive by default; shared binds require explicit `reusePort: true` on Linux (see round 2 below).
+- `rg` audit of `.resolves`/`.rejects` confirmed each assertion is awaited, including the four multiline sites in `tests/forms/client-form.test.ts`, `tests/unit/benchmark-validity.test.ts`, and `examples/spa-starter/tests/harness.test.ts`. No edits there. Neither library/browser build entrypoint depends on `NODE_ENV` or `--development`; the CI jobs listed below also build on Bun 1.5.0.
 
 ## Verification (Linux x86-64, Bun 1.4.4)
 
@@ -42,7 +42,7 @@ The existing stale-Valibot mutation initially passed incorrectly after adding Bu
 
 ## Limitations and deferred work
 
-- Local runtime is 1.4.4 only. See the delta below for CI results on `6189203f`; exact-head CI for the uploads fix is pending. Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
+- Local runtime is 1.4.4 only. CI results for `6189203f` and `269baf64` are below; the round 2 fixes need their own exact-head run. Docker has not been exercised. `@types/bun` stays at 1.4.0 pending separate evidence.
 - Follow-up slices: pair `bun check` with `tsc`; smoke `bun compile`/AOT on the reference app; smoke HTTP/2 over TLS and HTTP/1.1 WebSocket fallback. New `bun build` output modes are deferred.
 - The frozen beta.9 packet and release scripts are untouched. A future release slice must align staging/rehearsal metadata with workspace engines (`scripts/release/package-beta.ts` still stamps the historical floor) and update the packet template's runtime matrix claim before generating new release evidence. Beta.9 remains **not qualified**; publish/tag **HOLD**.
 
@@ -52,9 +52,10 @@ Initial handoff: 17 modified and 4 new files, with no staging, commit, push, PR,
 
 ## Delta 1 — uploads smoke on Bun 1.5
 
-[CI run 51426962570](https://github.com/ther12k/lugas/actions/runs/51426962570)
-on `6189203f`: Compatibility passed 9/9, including Bun 1.5.0 on all three
-runners. The primary Bun 1.5.0 verify job reported 1,331 pass / 1 fail:
+On `6189203f`, [Compatibility run 51426962502](https://github.com/zulcoding/lugas/actions/runs/51426962502)
+passed 9/9, including Bun 1.5.0 on all three runners. In the separate
+[CI run 51426962570](https://github.com/zulcoding/lugas/actions/runs/51426962570),
+the primary Bun 1.5.0 verify job reported 1,331 pass / 1 fail:
 `examples/uploads/smoke.ts` expected `text/markdown`, but received
 `text/plain;charset=utf-8`. For this `FormData` upload of a `text/plain`
 Blob named `README.md`, Bun 1.4.4 derives the media type from the filename
@@ -66,4 +67,43 @@ line. Field, filename, size, and upload-limit assertions are unchanged.
 On Bun 1.4.4, `bun run examples/uploads/smoke.ts` printed `uploads-SMOKE-OK`,
 `bun run typecheck` passed, `bun run verify:docs` passed with 0 errors and
 0 warnings, and `git diff --check` passed. Only the smoke, ADR-0039, and
-this report are modified for this delta; no runtime change, commit, or push.
+this report were modified for that delta; no runtime change, commit, or push
+in that turn.
+
+## Round 2 — exclusive binds, stable-build guard, and verifier hardening
+
+GitHub Actions exact-head results for `269baf64`: [CI run 51428122519](https://github.com/zulcoding/lugas/actions/runs/51428122519)
+passed verify on Bun 1.5.0 (1,332 tests passed, 0 failed);
+[Compatibility run 51428122498](https://github.com/zulcoding/lugas/actions/runs/51428122498)
+passed 9/9. These runs predate the following fixes and do not verify them:
+
+- `src/internal/{serve,prepared-app}.ts`, `tests/security/serve-development.test.ts`,
+  ADR-0039 and Unreleased notes: default `reusePort` explicitly to `false`
+  independently of `development`. A Bun 1.4.4 probe with `NODE_ENV=production`
+  on the reviewed head allowed a second bind without the option; the new
+  exclusive-bind test failed there and passes with the fix. The Linux
+  opt-in test proves both listeners can bind simultaneously and checks each
+  response without relying on load-balancer scheduling. On Windows/macOS
+  the test expects the second bind to fail because Bun ignores the option;
+  that branch still needs cross-platform CI.
+- `scripts/check-bun-version.ts`, `tests/unit/bun-version.test.ts` and
+  ADR-0039: the wrapper passes `Bun.revision`. The guard rejects hyphenated
+  revisions even when the version looks stable. Tests accept the version
+  plus build-metadata format and a bare revision hash, and reject canary,
+  beta, alpha, rc, and other hyphenated revisions. Local `bun -e` printed
+  `Bun.version=1.4.4` and the bare `Bun.revision=38afee6c84fcf48c0edb2466aa4b27d287a59c30`.
+- `scripts/verify-compatibility-report.ts`, `tests/unit/compat-verifier-mutations.test.ts`:
+  reject duplicate OS/Bun entries and bare caret/tilde major.minor claims
+  across minor lines. Mutations cover duplicates and `^1.5`, `~1.5`, and
+  `^1.6`; the healthy fixture retains the full-patch validator ranges.
+- `docs/getting-started.md`: distinguish published beta.8 (Bun 1.4.x) from
+  development-branch support for Bun 1.4.x/1.5.x. Beta.9 remains unqualified.
+
+Local Bun 1.4.4 commands for this round: `bun run build`, `bun run typecheck`,
+`bun test tests/unit/bun-version.test.ts tests/unit/compat-verifier-mutations.test.ts tests/security/serve-development.test.ts`
+(41 pass / 0 fail), `bun run verify:compatibility-report`, `bun run verify:docs`
+(0 errors / 0 warnings), `bun run examples/uploads/smoke.ts` (`uploads-SMOKE-OK`),
+and `git diff --check` all passed. `bun test tests/unit/ tests/security/ tests/conformance/`
+also passed (605 pass / 1 skip / 0 fail). New exact-head CI is pending.
+Round 2 is unstaged and uncommitted; no push. The lockfile, benchmark/baseline
+files, and release packet are untouched.

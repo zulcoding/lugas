@@ -130,6 +130,9 @@ describe("verifier mutation tests (#294)", () => {
     const cases: Array<[string, string]> = [
       ["^1.4", "Supported from **^1.4** onward"],
       ["~1.4", "Supported from **~1.4** onward"],
+      ["^1.5", "Supported from **^1.5** onward"],
+      ["~1.5", "Supported from **~1.5** onward"],
+      ["^1.6", "Supported from **^1.6** onward"],
       [">=1.4", "Requires Bun >=1.4"],
       ["1.x", "Works on Bun 1.x everywhere"],
     ];
@@ -144,6 +147,32 @@ describe("verifier mutation tests (#294)", () => {
       } finally {
         sb.cleanup();
       }
+    }
+  });
+
+  test("duplicate Bun selectors FAIL even when every distinct cell is documented", () => {
+    const sb = buildSandbox((root) => {
+      patch(root, ".github/workflows/compatibility.yml", 'bun: ["1.4.0", "1.4.x", "1.5.0"]', 'bun: ["1.4.0", "1.4.x", "1.5.0", "1.5.0"]');
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ workflow Bun selectors are unique");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("duplicate OS lanes FAIL even with the expected count", () => {
+    const sb = buildSandbox((root) => {
+      patch(root, ".github/workflows/compatibility.yml", "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]", "os: [ubuntu-latest, ubuntu-latest, windows-latest]");
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ workflow OS lanes are unique");
+    } finally {
+      sb.cleanup();
     }
   });
 

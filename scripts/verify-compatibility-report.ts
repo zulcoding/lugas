@@ -78,6 +78,9 @@ function main() {
     oses.length === 3 && buns.length > 0,
     `${oses.length} OS × ${buns.length} Bun`,
   );
+  const declaredBuns = new Set(buns);
+  check("workflow Bun selectors are unique", declaredBuns.size === buns.length, buns.join(", "));
+  check("workflow OS lanes are unique", new Set(oses).size === oses.length, oses.join(", "));
 
   // Runner-image → (platform, documented column) mapping with no silent
   // fallback (#294). #482: two Linux runners now exist, so the mapping must
@@ -159,7 +162,6 @@ function main() {
   // the source of truth for which column a runner is validated against.
   const headerCells = parseRow(lines[headerIdx]!);
   const colIndex = (name: string): number => headerCells.findIndex((c) => c === name);
-  const declaredBuns = new Set(buns);
   for (const bun of buns) {
     const row = rawRows.find((cells) => {
       const m = cells[1]?.match(/\*\*([^*]+)\*\*/);
@@ -227,15 +229,13 @@ function main() {
   // ------------------------------------------------------------------
   // 4. Broad-semver Bun claims rejected (widened patterns, #294).
   // ------------------------------------------------------------------
-  // Patterns must be Bun-scoped: validator ranges like "^1.4.2" are legal
-  // and must not trip the guard. Each pattern either names Bun or is anchored
-  // to a bare version token preceded by whitespace/backtick after "Bun".
+  // Explicit Bun ranges and bare caret/tilde major.minor ranges are not
+  // exact pins. Unqualified full-patch validator ranges (e.g. ^1.4.2) are legal.
   const broadPatterns: RegExp[] = [
     /\bBun\s*[≥>=]+\s*1\b/,
     /Bun\s*\^1/,
     /Bun\s*~1/,
-    /(?<!Valibot.{0,20})(?<!Zod.{0,20})[\s|`*]\^[1-9]\.4\b(?!\.\d)/,
-    /(?<!Valibot.{0,20})[\s|`*]~[1-9]\.4\b(?!\.\d)/,
+    /(?:^|[\s|`*])[~^][1-9]\d*\.\d+\b(?!\.\d)/,
     /Bun\s+1\.x/,
     /\bbun@?\s?1\.x\b/i,
     /supports Bun 1(?![.]\d)/,

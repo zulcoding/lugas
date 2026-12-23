@@ -43,12 +43,13 @@ import type { ModuleDescriptor } from "../core/types";
 export type SafeServeOptions = {
   port?: number | string;
   hostname?: string;
-  /**
-   * Defaults to false; opt in to Bun's development mode only for local use.
-   * For multiple processes binding the same port, pass `reusePort: true`
-   * explicitly where supported. Bun 1.5 no longer implies it from `false`.
-   */
+  /** Defaults to false; opt in to Bun's development mode only for local use. */
   development?: boolean;
+  /**
+   * Defaults to false, independently of `development`. Set true explicitly
+   * to let listeners share a port where Bun supports `SO_REUSEPORT` (Linux).
+   */
+  reusePort?: boolean;
   /**
    * Bun 1.5+: opt in to HTTP/2 over TLS; the same port also serves HTTP/1.1.
    * WebSocket routes are allowed but upgrades still require HTTP/1.1.
